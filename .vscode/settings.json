@@ -8,8 +8,12 @@
     },
     // Turn off tsc task auto detection since we have the necessary tasks as npm scripts
     "js/ts.tsc.autoDetect": "off",
+    // TypeScript 7 > Experimental: Use Tsgo
+    "js/ts.experimental.useTsgo": true,
+    // Use the workspace TypeScript package
+    "js/ts.tsdk.path": "./node_modules/typescript",
     "[typescript]": {
-        "editor.defaultFormatter": "vscode.typescript-language-features",
+        "editor.defaultFormatter": "TypeScriptTeam.native-preview",
         "editor.insertSpaces": true,
         "editor.tabSize": 4
     }
