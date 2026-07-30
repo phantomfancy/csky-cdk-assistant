@@ -1,6 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { normalizePathSeparators } from './pathUtils';
+import { normalizePathSeparators, samePath } from './pathUtils';
 import { ProjectConfig, Selection } from './types';
 
 const configDirectory = '.vscode';
@@ -11,26 +11,24 @@ export function projectConfigUri(
     folder: vscode.WorkspaceFolder,
     selection?: Selection,
 ): vscode.Uri {
-    const root = selection
-        ? projectRoot(folder, selection.workspace)
-        : folder.uri.fsPath;
-    return vscode.Uri.file(path.join(root, configDirectory, configFileName));
+    return vscode.Uri.file(path.join(
+        selection ? projectRoot(folder, selection.workspace) : folder.uri.fsPath,
+        configDirectory,
+        configFileName,
+    ));
 }
 
 export async function loadSelection(
     folder: vscode.WorkspaceFolder,
 ): Promise<Selection | undefined> {
-    const defaultUri = projectConfigUri(folder);
-    const candidates = [defaultUri];
-    const discovered = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(folder, `**/${configDirectory}/${configFileName}`),
-        configSearchExclude,
-    );
-    for (const uri of discovered) {
-        if (!candidates.some((candidate) => samePath(candidate.fsPath, uri.fsPath))) {
-            candidates.push(uri);
-        }
-    }
+    const candidates = [
+        projectConfigUri(folder),
+        ...await vscode.workspace.findFiles(
+            new vscode.RelativePattern(folder, `**/${configDirectory}/${configFileName}`),
+            configSearchExclude,
+        ),
+    ].filter((uri, index, uris) =>
+        uris.findIndex((candidate) => samePath(candidate.fsPath, uri.fsPath)) === index);
     const configured = (await Promise.all(candidates.map(async (uri) => {
         try {
             return await readSelection(folder, uri);
@@ -46,22 +44,18 @@ export async function loadSelection(
             candidate.configUri.fsPath,
             projectConfigUri(folder, candidate.selection).fsPath,
         ));
-    if (colocated.length > 1) {
-        throw ambiguousConfigurationError();
+    const selected = colocated[0];
+    if (
+        colocated.length > 1 ||
+        (!selected && configured.length > 1) ||
+        (selected && configured.some((candidate) =>
+            !samePath(candidate.selection.workspace, selected.selection.workspace)))
+    ) {
+        throw new Error(
+            '找到多个 csky-cdk.json，无法确定当前项目；请分别作为 VS Code Workspace Folder 打开',
+        );
     }
-    if (colocated.length === 1) {
-        const selected = colocated[0];
-        const hasDifferentWorkspace = configured.some((candidate) =>
-            !samePath(candidate.selection.workspace, selected.selection.workspace));
-        if (hasDifferentWorkspace) {
-            throw ambiguousConfigurationError();
-        }
-        return selected.selection;
-    }
-    if (configured.length <= 1) {
-        return configured[0]?.selection;
-    }
-    throw ambiguousConfigurationError();
+    return (selected ?? configured[0])?.selection;
 }
 
 export async function saveSelection(
@@ -70,10 +64,7 @@ export async function saveSelection(
 ): Promise<void> {
     const target = projectConfigUri(folder, selection);
     const directory = vscode.Uri.file(path.dirname(target.fsPath));
-    const temporary = vscode.Uri.joinPath(
-        directory,
-        `${configFileName}.${process.pid}.tmp`,
-    );
+    const temporary = vscode.Uri.joinPath(directory, `${configFileName}.${process.pid}.tmp`);
     const config: ProjectConfig = {
         schemaVersion: 1,
         workspace: relativePath(target, selection.workspace),
@@ -99,7 +90,9 @@ export function selectionsEqual(
     return samePath(left.workspace, right.workspace) &&
         left.project === right.project &&
         left.buildConfig === right.buildConfig &&
-        sameOptionalPath(left.cdkMakePath, right.cdkMakePath);
+        (left.cdkMakePath && right.cdkMakePath
+            ? samePath(left.cdkMakePath, right.cdkMakePath)
+            : left.cdkMakePath === right.cdkMakePath);
 }
 
 export function parseProjectConfig(text: string): ProjectConfig {
@@ -189,27 +182,6 @@ function isOutside(relativePath: string): boolean {
         path.isAbsolute(relativePath);
 }
 
-function samePath(left: string, right: string): boolean {
-    return normalizePathSeparators(left).toLowerCase() ===
-        normalizePathSeparators(right).toLowerCase();
-}
-
-function sameOptionalPath(
-    left: string | undefined,
-    right: string | undefined,
-): boolean {
-    if (!left || !right) {
-        return left === right;
-    }
-    return samePath(left, right);
-}
-
-function ambiguousConfigurationError(): Error {
-    return new Error(
-        '找到多个 csky-cdk.json，无法确定当前项目；请分别作为 VS Code Workspace Folder 打开',
-    );
-}
-
 function requiredString(value: unknown, name: string): string {
     const result = optionalString(value, name);
     if (!result?.trim()) {
@@ -229,9 +201,5 @@ function optionalString(value: unknown, name: string): string | undefined {
 }
 
 function optionalNonEmptyString(value: unknown, name: string): string | undefined {
-    const result = optionalString(value, name);
-    if (result !== undefined && !result.trim()) {
-        throw new Error(`${name} 必须是非空字符串`);
-    }
-    return result;
+    return value === undefined ? undefined : requiredString(value, name);
 }

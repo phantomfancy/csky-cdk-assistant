@@ -21,16 +21,34 @@ npm run compile
 npm run lint
 ```
 
-Package the extension as a VSIX:
+Use watch mode to run TypeScript checking and esbuild bundling together:
 
 ```powershell
-npm run package
+npm run watch
 ```
 
-The generated file is named `csky-cdk-assistant-X.Y.Z.vsix`. Install it locally with:
+The compile and watch commands clean `out` before their initial build so deleted
+sources or tests cannot leave stale JavaScript behind.
+
+To verify the minimum supported VS Code version locally on Windows:
 
 ```powershell
-code --install-extension ./csky-cdk-assistant-X.Y.Z.vsix
+$env:VSCODE_VERSION = '1.125.0'
+npm test
+Remove-Item Env:VSCODE_VERSION
+```
+
+Package the extension as a VSIX and verify its contents:
+
+```powershell
+npm run package -- --out csky-cdk-assistant-local.vsix
+npm run verify:package
+```
+
+Install the verified package locally with:
+
+```powershell
+code --install-extension ./csky-cdk-assistant-local.vsix
 ```
 
 If npm cannot write to the default user cache directory on Windows, use a workspace-local temporary cache:
@@ -39,6 +57,10 @@ If npm cannot write to the default user cache directory on Windows, use a worksp
 npm ci --cache ./.npm-cache
 npm run package
 ```
+
+Pull requests and pushes to `main` run the Extension Host tests on Linux against
+VS Code 1.125.0 and stable. The stable job also packages the VSIX and enforces
+the same content checks used above.
 
 ## Known Issues
 

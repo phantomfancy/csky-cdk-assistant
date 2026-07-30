@@ -152,11 +152,13 @@
     "scripts": {
         "vscode:prepublish": "npm run compile:production",
         "package": "vsce package",
-        "compile": "tsc -p ./ && npm run bundle",
-        "compile:production": "tsc -p ./ && npm run bundle:production",
-        "bundle": "esbuild src/extensionMain.ts src/readOnlyCdkRunner.ts --bundle --platform=node --format=cjs --target=es2022 --external:vscode --sourcemap --outdir=out --entry-names=[name]",
-        "bundle:production": "esbuild src/extensionMain.ts src/readOnlyCdkRunner.ts --bundle --platform=node --format=cjs --target=es2022 --external:vscode --minify --outdir=out --entry-names=[name]",
-        "watch": "tsc -watch -p ./",
+        "verify:package": "node scripts/verify-package.mjs",
+        "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
+        "compile": "npm run clean && tsc -p ./ && npm run bundle",
+        "compile:production": "npm run clean && tsc -p ./ && npm run bundle:production",
+        "bundle": "node scripts/esbuild.mjs",
+        "bundle:production": "node scripts/esbuild.mjs --production",
+        "watch": "node scripts/watch.mjs",
         "pretest": "npm run compile && npm run lint",
         "lint": "oxlint src",
         "test": "vscode-test"

@@ -56,14 +56,14 @@ export function inspectCdkMake(executable: string): {
     if (!stat.isFile()) {
         throw new Error(`cdk-make.exe 不是文件: ${executable}`);
     }
-    return { size: stat.size, modified: stat.mtime };
+    const { size, mtime: modified } = stat;
+    return { size, modified };
 }
 
 export async function discoverProjects(
     folder: vscode.WorkspaceFolder,
 ): Promise<DiscoveryReport> {
-    const issues: DiscoveryIssue[] = [];
-    const workspaceUris = await discoverByExtension(folder, 'cdkws');
+    const workspaceUris = await discoverWorkspaces(folder);
     const workspaceResults = await Promise.all(workspaceUris.map(async (uri): Promise<{
         workspace?: WorkspaceInfo;
         issues: DiscoveryIssue[];
@@ -79,19 +79,12 @@ export async function discoverProjects(
             };
         }
     }));
-    const workspaces: WorkspaceInfo[] = [];
-    for (const result of workspaceResults) {
-        issues.push(...result.issues);
-        if (result.workspace) {
-            workspaces.push(result.workspace);
-        }
-    }
-    workspaces.sort((left, right) => left.path.localeCompare(right.path));
-
     return {
         root: normalizePathSeparators(folder.uri.fsPath),
-        workspaces,
-        issues,
+        workspaces: workspaceResults
+            .flatMap((result) => result.workspace ? [result.workspace] : [])
+            .sort((left, right) => left.path.localeCompare(right.path)),
+        issues: workspaceResults.flatMap((result) => result.issues),
     };
 }
 
@@ -102,13 +95,9 @@ export function parseProjectXml(
 ): ProjectInfo {
     const document = object(xmlParser.parse(xml), 'XML document');
     const project = object(document.Project, 'Project');
-    const buildConfigsNode = optionalObject(project.BuildConfigs);
-    const buildConfigs = buildConfigsNode
-        ? values(buildConfigsNode.BuildConfig).map((value) =>
-            attribute(object(value, 'BuildConfig'), 'Name'))
-        : [];
-    const validDefault = defaultBuildConfig &&
-        buildConfigs.includes(defaultBuildConfig)
+    const buildConfigs = values(optionalObject(project.BuildConfigs)?.BuildConfig)
+        .map((value) => attribute(object(value, 'BuildConfig'), 'Name'));
+    const validDefault = buildConfigs.includes(defaultBuildConfig ?? '')
         ? defaultBuildConfig
         : buildConfigs.length === 1
             ? buildConfigs[0]
@@ -129,14 +118,13 @@ export function buildArguments(
     action: BuildAction,
     all = false,
 ): string[] {
-    const args = ['-w', normalizePathSeparators(selection.workspace)];
-    if (all) {
-        args.push('-a');
-    } else {
-        args.push('-p', selection.project, '-c', selection.buildConfig);
-    }
-    args.push('-d', action);
-    return args;
+    return [
+        '-w',
+        normalizePathSeparators(selection.workspace),
+        ...(all ? ['-a'] : ['-p', selection.project, '-c', selection.buildConfig]),
+        '-d',
+        action,
+    ];
 }
 
 export function resolveWorkspaceMetadataFiles(workspacePath: string): string[] {
@@ -146,13 +134,11 @@ export function resolveWorkspaceMetadataFiles(workspacePath: string): string[] {
         'XML document',
     );
     const workspace = object(document.CDK_Workspace, 'CDK_Workspace');
-    const projectPaths = values(workspace.Project).map((value) => {
-        const project = object(value, 'Project');
-        return path.resolve(
+    const projectPaths = values(workspace.Project).map((value) =>
+        path.resolve(
             path.dirname(resolvedWorkspace),
-            attribute(project, 'Path'),
-        );
-    });
+            attribute(object(value, 'Project'), 'Path'),
+        ));
     return uniquePaths([resolvedWorkspace, ...projectPaths]);
 }
 
@@ -195,13 +181,10 @@ async function parseWorkspaceFile(uri: vscode.Uri): Promise<{
         workspace: {
             name: attribute(workspace, 'Name'),
             path: normalizePathSeparators(uri.fsPath),
-            activeProject: activeProject
-                ? attribute(activeProject, 'Name')
-                : undefined,
+            activeProject: activeProject && attribute(activeProject, 'Name'),
             projects,
         },
-        issues: projectResults.flatMap((result) =>
-            result.issue ? [result.issue] : []),
+        issues: projectResults.flatMap((result) => result.issue ? [result.issue] : []),
     };
 }
 
@@ -219,11 +202,9 @@ async function parseProjectFile(
 }
 
 function workspaceDefaults(workspace: XmlObject): Map<string, string> {
-    const buildMatrix = optionalObject(workspace.BuildMatrix);
-    if (!buildMatrix) {
-        return new Map();
-    }
-    const configurations = values(buildMatrix.WorkspaceConfiguration)
+    const configurations = values(
+        optionalObject(workspace.BuildMatrix)?.WorkspaceConfiguration,
+    )
         .map((value) => object(value, 'WorkspaceConfiguration'));
     const selected = configurations.find(
         (configuration) =>
@@ -235,61 +216,51 @@ function workspaceDefaults(workspace: XmlObject): Map<string, string> {
     return new Map(
         values(selected.Project).map((value) => {
             const project = object(value, 'BuildMatrix Project');
-            return [
-                attribute(project, 'Name'),
-                attribute(project, 'ConfigName'),
-            ];
+            return [attribute(project, 'Name'), attribute(project, 'ConfigName')];
         }),
     );
 }
 
-async function discoverByExtension(
+async function discoverWorkspaces(
     folder: vscode.WorkspaceFolder,
-    extension: 'cdkws',
 ): Promise<vscode.Uri[]> {
     const entries = await vscode.workspace.fs.readDirectory(folder.uri);
     const immediate = entries
         .filter(([name, type]) =>
             type === vscode.FileType.File &&
-            name.toLowerCase().endsWith(`.${extension}`))
+            name.toLowerCase().endsWith('.cdkws'))
         .map(([name]) => vscode.Uri.joinPath(folder.uri, name));
-    if (immediate.length > 0) {
-        return immediate.sort(compareUris);
-    }
-    const found = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(folder, `**/*.${extension}`),
-        discoveryExcludePattern(folder),
-    );
+    const found = immediate.length
+        ? immediate
+        : await vscode.workspace.findFiles(
+            new vscode.RelativePattern(folder, '**/*.cdkws'),
+            discoveryExcludePattern(folder),
+        );
     return found.sort(compareUris);
 }
 
 function compareUris(left: vscode.Uri, right: vscode.Uri): number {
-    return normalizePathSeparators(left.fsPath).localeCompare(
-        normalizePathSeparators(right.fsPath),
-    );
+    return normalizePathSeparators(left.fsPath)
+        .localeCompare(normalizePathSeparators(right.fsPath));
 }
 
 function uniquePaths(filePaths: readonly string[]): string[] {
-    const result: string[] = [];
     const seen = new Set<string>();
-    for (const filePath of filePaths) {
+    return filePaths.filter((filePath) => {
         const key = process.platform === 'win32'
             ? filePath.toLowerCase()
             : filePath;
-        if (!seen.has(key)) {
-            seen.add(key);
-            result.push(filePath);
-        }
-    }
-    return result;
+        const unique = !seen.has(key);
+        seen.add(key);
+        return unique;
+    });
 }
 
 function discoveryExcludePattern(folder: vscode.WorkspaceFolder): string {
-    const configured = vscode.workspace
+    return vscode.workspace
         .getConfiguration('csky-cdk-assistant', folder.uri)
         .get<string>('discoveryExclude')
-        ?.trim();
-    return configured || defaultExcludePattern;
+        ?.trim() || defaultExcludePattern;
 }
 
 async function readText(uri: vscode.Uri): Promise<string> {
@@ -316,10 +287,7 @@ function optionalObject(value: unknown): XmlObject | undefined {
 }
 
 function values(value: unknown): unknown[] {
-    if (value === undefined) {
-        return [];
-    }
-    return Array.isArray(value) ? value : [value];
+    return value === undefined ? [] : Array.isArray(value) ? value : [value];
 }
 
 function attribute(value: XmlObject, name: string): string {

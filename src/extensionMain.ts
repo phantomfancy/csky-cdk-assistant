@@ -7,7 +7,7 @@ import {
     resolveCdkMakePath,
     resolveWorkspaceMetadataFiles,
 } from './cdk';
-import { errorMessage, normalizePathSeparators } from './pathUtils';
+import { errorMessage, normalizePathSeparators, samePath } from './pathUtils';
 import {
     loadSelection,
     projectConfigUri,
@@ -30,12 +30,6 @@ const buildCommands: readonly [BuildAction, string, string, number][] = [
     ['rebuild', '$(sync)', 'C-SKY CDK: 重新生成当前项目', 98],
     ['clean', '$(trash)', 'C-SKY CDK: 清理当前项目', 97],
 ];
-const selectionCommands: readonly [string, SelectionMode][] = [
-    ['selectWorkspace', 'workspace'],
-    ['selectProject', 'project'],
-    ['selectBuildSet', 'buildConfig'],
-    ['refresh', 'refresh'],
-];
 
 interface StatusBarControls {
     selection: vscode.StatusBarItem;
@@ -53,25 +47,23 @@ export function activate(context: vscode.ExtensionContext): void {
     };
 
     register('configureCdkMake', configureCdkMake);
-    for (const [command, mode] of selectionCommands) {
-        register(command, () => selectConfiguration(status, mode));
-    }
+    register('selectWorkspace', () => selectConfiguration(status, 'workspace'));
+    register('selectProject', () => selectConfiguration(status, 'project'));
+    register('selectBuildSet', () => selectConfiguration(status, 'buildConfig'));
+    register('refresh', () => selectConfiguration(status, 'refresh'));
     register('openConfiguration', openConfiguration);
     register('doctor', () => runDoctor(output));
     register('showHelp', showHelp);
     for (const [action] of buildCommands) {
         register(action, () => runSelected(status, action));
     }
-    register('buildAll', () =>
-        runSelected(status, 'build', true));
+    register('buildAll', () => runSelected(status, 'build', true));
 
     context.subscriptions.push(
         vscode.tasks.registerTaskProvider('csky-cdk', new CdkTaskProvider()),
     );
     void refreshStatus(status);
 }
-
-export function deactivate(): void { }
 
 export class CdkTaskProvider implements vscode.TaskProvider {
     public constructor(private readonly readOnlyModeOverride?: boolean) { }
@@ -80,16 +72,16 @@ export class CdkTaskProvider implements vscode.TaskProvider {
         const tasks: vscode.Task[] = [];
         for (const folder of vscode.workspace.workspaceFolders ?? []) {
             const selection = await loadSelection(folder);
-            if (selection) {
-                tasks.push(...buildCommands.map(([action]) =>
+            tasks.push(...selection
+                ? buildCommands.map(([action]) =>
                     createTask(
                         folder,
                         selection,
                         action,
                         false,
                         this.readOnlyModeOverride,
-                    )));
-            }
+                    ))
+                : []);
         }
         return tasks;
     }
@@ -117,17 +109,10 @@ export class CdkTaskProvider implements vscode.TaskProvider {
 }
 
 async function configureCdkMake(): Promise<void> {
-    await showErrors(async () => {
-        const folder = await chooseFolder();
-        if (!folder) {
-            return;
-        }
-        let selection = await loadSelection(folder);
+    await withFolder(async (folder) => {
+        const selection = await loadSelection(folder) ?? await chooseSelection(folder);
         if (!selection) {
-            selection = await chooseSelection(folder);
-            if (!selection) {
-                return;
-            }
+            return;
         }
         const selected = await vscode.window.showOpenDialog({
             canSelectFiles: true,
@@ -153,17 +138,13 @@ async function runSelected(
     action: BuildAction,
     all = false,
 ): Promise<void> {
-    await showErrors(async () => {
-        const folder = await chooseFolder();
-        if (!folder) {
+    await withFolder(async (folder) => {
+        const saved = await loadSelection(folder);
+        const selection = saved ?? await chooseSelection(folder);
+        if (!selection) {
             return;
         }
-        let selection = await loadSelection(folder);
-        if (!selection) {
-            selection = await chooseSelection(folder);
-            if (!selection) {
-                return;
-            }
+        if (!saved) {
             await saveSelection(folder, selection);
             updateStatus(status.selection, selection);
         }
@@ -175,11 +156,7 @@ async function selectConfiguration(
     status: StatusBarControls,
     mode: SelectionMode,
 ): Promise<void> {
-    await showErrors(async () => {
-        const folder = await chooseFolder();
-        if (!folder) {
-            return;
-        }
+    await withFolder(async (folder) => {
         const report = await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Window,
@@ -198,13 +175,14 @@ async function selectConfiguration(
             current,
             mode,
         );
-        if (selection) {
-            if (!selectionsEqual(current, selection)) {
-                await saveSelection(folder, selection);
-            }
-            updateStatus(status.selection, selection);
-            setActionButtonsVisible(status, true);
+        if (!selection) {
+            return;
         }
+        if (!selectionsEqual(current, selection)) {
+            await saveSelection(folder, selection);
+        }
+        updateStatus(status.selection, selection);
+        setActionButtonsVisible(status, true);
     });
 }
 
@@ -219,58 +197,58 @@ async function chooseFromReport(
     current: Selection | undefined,
     mode: SelectionMode,
 ): Promise<Selection | undefined> {
-    if (report.workspaces.length > 0) {
-        let workspace = report.workspaces.find((item) => item.path === current?.workspace);
-        if (!workspace || mode === 'workspace') {
-            workspace = await pickItem(
-                report.workspaces,
-                '选择 CDK Workspace',
-                (item) => `${item.name} — ${item.path}`,
-            );
-        }
-        if (!workspace) {
-            return undefined;
-        }
-        let project = workspace.projects.find((item) => item.name === current?.project);
-        if (!project || mode === 'workspace' || mode === 'project') {
-            project = await pickProject(workspace);
-        }
-        if (!project) {
-            return undefined;
-        }
-        const buildConfig = await pickBuildConfig(project, current, mode);
-        if (!buildConfig) {
-            return undefined;
-        }
-        const sameWorkspace = current &&
-            normalizePathSeparators(current.workspace).toLowerCase() ===
-            workspace.path.toLowerCase();
-        return {
-            workspace: workspace.path,
-            project: project.name,
-            buildConfig,
-            ...(sameWorkspace && current.cdkMakePath
-                ? { cdkMakePath: current.cdkMakePath }
-                : {}),
-        };
+    if (report.workspaces.length === 0) {
+        const issueSummary = report.issues.length > 0
+            ? `，并发现 ${report.issues.length} 个无效配置`
+            : '';
+        throw new Error(`当前目录中没有找到可用的 .cdkws${issueSummary}`);
     }
 
-    const issueSummary = report.issues.length > 0
-        ? `，并发现 ${report.issues.length} 个无效配置`
-        : '';
-    throw new Error(`当前目录中没有找到可用的 .cdkws${issueSummary}`);
+    let workspace = report.workspaces.find((item) =>
+        current && samePath(item.path, current.workspace));
+    if (!workspace || mode === 'workspace') {
+        workspace = await pickItem(
+            report.workspaces,
+            '选择 CDK Workspace',
+            (item) => `${item.name} — ${item.path}`,
+        );
+    }
+    if (!workspace) {
+        return undefined;
+    }
+    let project = workspace.projects.find((item) => item.name === current?.project);
+    if (!project || mode === 'workspace' || mode === 'project') {
+        project = await pickProject(workspace);
+    }
+    if (!project) {
+        return undefined;
+    }
+    const buildConfig = await pickBuildConfig(project, current, mode);
+    if (!buildConfig) {
+        return undefined;
+    }
+    return {
+        workspace: workspace.path,
+        project: project.name,
+        buildConfig,
+        ...(current?.cdkMakePath && samePath(current.workspace, workspace.path)
+            ? { cdkMakePath: current.cdkMakePath }
+            : {}),
+    };
 }
 
 async function pickProject(
     workspace: WorkspaceInfo,
 ): Promise<ProjectInfo | undefined> {
-    if (workspace.projects.length === 1) {
-        return workspace.projects[0];
-    }
-    const active = workspace.projects.find(
-        (project) => project.name === workspace.activeProject,
-    );
-    return pickItem(workspace.projects, '选择 CDK 项目', (item) => item.name, active);
+    const { projects } = workspace;
+    return projects.length === 1
+        ? projects[0]
+        : pickItem(
+            projects,
+            '选择 CDK 项目',
+            (item) => item.name,
+            projects.find((project) => project.name === workspace.activeProject),
+        );
 }
 
 async function pickBuildConfig(
@@ -304,23 +282,20 @@ async function pickItem<T>(
     if (items.length === 0) {
         return undefined;
     }
-    const picks = items.map((item) => ({
-        label: label(item),
-        item,
-        picked: preferred === item,
-    }));
-    return (await vscode.window.showQuickPick(picks, { placeHolder }))?.item;
+    return (await vscode.window.showQuickPick(
+        items.map((item) => ({ label: label(item), item, picked: preferred === item })),
+        { placeHolder },
+    ))?.item;
 }
 
 async function chooseFolder(): Promise<vscode.WorkspaceFolder | undefined> {
     const folders = vscode.workspace.workspaceFolders ?? [];
-    if (folders.length === 0) {
+    if (!folders.length) {
         throw new Error('请先打开一个包含 CDK 项目的文件夹');
     }
-    if (folders.length === 1) {
-        return folders[0];
-    }
-    return pickItem(folders, '选择 VS Code Workspace Folder', (folder) => folder.name);
+    return folders.length === 1
+        ? folders[0]
+        : pickItem(folders, '选择 VS Code Workspace Folder', (folder) => folder.name);
 }
 
 function createTask(
@@ -332,7 +307,9 @@ function createTask(
 ): vscode.Task {
     const executable = resolveCdkMakePath(selection);
     const args = buildArguments(selection, action, all);
-    const readOnlyMode = readOnlyModeOverride ?? cdkReadOnlyMode(folder);
+    const readOnlyMode = readOnlyModeOverride ?? vscode.workspace
+        .getConfiguration('csky-cdk-assistant', folder.uri)
+        .get<boolean>('readOnlyMode', false);
     const readOnlyRunner = path.join(__dirname, 'readOnlyCdkRunner.js');
     const environment = Object.fromEntries(
         Object.entries(process.env).filter(
@@ -362,7 +339,9 @@ function createTask(
         `C-SKY CDK ${action}${all ? ' all' : ''}`,
         'csky-cdk',
         execution,
-        cdkProblemMatchers(folder),
+        vscode.workspace
+            .getConfiguration('csky-cdk-assistant', folder.uri)
+            .get<string[]>('problemMatchers') ?? ['$gcc'],
     );
     if (action === 'build' && !all) {
         task.group = vscode.TaskGroup.Build;
@@ -376,11 +355,7 @@ function createTask(
 }
 
 async function openConfiguration(): Promise<void> {
-    await showErrors(async () => {
-        const folder = await chooseFolder();
-        if (!folder) {
-            return;
-        }
+    await withFolder(async (folder) => {
         const selection = await loadSelection(folder);
         if (!selection) {
             throw new Error('项目尚未配置，请先运行 “C-SKY CDK: Select Project”');
@@ -402,18 +377,12 @@ async function openConfiguration(): Promise<void> {
 
 async function showHelp(): Promise<void> {
     await vscode.env.openExternal(
-        vscode.Uri.parse(
-            'https://github.com/phantomfancy/csky-cdk-assistant/blob/main/doc/help.md',
-        ),
+        vscode.Uri.parse('https://github.com/phantomfancy/csky-cdk-assistant/blob/main/doc/help.md'),
     );
 }
 
 async function runDoctor(output: vscode.OutputChannel): Promise<void> {
-    await showErrors(async () => {
-        const folder = await chooseFolder();
-        if (!folder) {
-            return;
-        }
+    await withFolder(async (folder) => {
         const selection = await loadSelection(folder);
         const executable = resolveCdkMakePath(selection);
         const executableInfo = inspectCdkMake(executable);
@@ -463,19 +432,6 @@ function taskFolder(task: vscode.Task): vscode.WorkspaceFolder | undefined {
         : undefined;
 }
 
-function cdkProblemMatchers(folder: vscode.WorkspaceFolder): string[] {
-    const configured = vscode.workspace
-        .getConfiguration('csky-cdk-assistant', folder.uri)
-        .get<string[]>('problemMatchers');
-    return configured ?? ['$gcc'];
-}
-
-function cdkReadOnlyMode(folder: vscode.WorkspaceFolder): boolean {
-    return vscode.workspace
-        .getConfiguration('csky-cdk-assistant', folder.uri)
-        .get<boolean>('readOnlyMode', false);
-}
-
 function createStatusBarControls(): StatusBarControls {
     const selection = vscode.window.createStatusBarItem(
         vscode.StatusBarAlignment.Left,
@@ -484,31 +440,16 @@ function createStatusBarControls(): StatusBarControls {
     selection.command = commandId('selectWorkspace');
     selection.tooltip = '选择 C-SKY CDK 项目和 BuildSet';
 
-    const actions = buildCommands.map(([command, text, tooltip, priority]) =>
-        createActionStatusBarItem(
-            text,
-            commandId(command),
-            tooltip,
+    const actions = buildCommands.map(([command, text, tooltip, priority]) => {
+        const item = vscode.window.createStatusBarItem(
+            vscode.StatusBarAlignment.Left,
             priority,
-        ));
+        );
+        Object.assign(item, { text, command: commandId(command), tooltip });
+        return item;
+    });
 
     return { selection, actions };
-}
-
-function createActionStatusBarItem(
-    text: string,
-    command: string,
-    tooltip: string,
-    priority: number,
-): vscode.StatusBarItem {
-    const item = vscode.window.createStatusBarItem(
-        vscode.StatusBarAlignment.Left,
-        priority,
-    );
-    item.text = text;
-    item.command = command;
-    item.tooltip = tooltip;
-    return item;
 }
 
 async function refreshStatus(status: StatusBarControls): Promise<void> {
@@ -542,17 +483,18 @@ function setActionButtonsVisible(
     visible: boolean,
 ): void {
     for (const item of status.actions) {
-        if (visible) {
-            item.show();
-        } else {
-            item.hide();
-        }
+        item[visible ? 'show' : 'hide']();
     }
 }
 
-async function showErrors(action: () => Promise<void>): Promise<void> {
+async function withFolder(
+    action: (folder: vscode.WorkspaceFolder) => Promise<void>,
+): Promise<void> {
     try {
-        await action();
+        const folder = await chooseFolder();
+        if (folder) {
+            await action(folder);
+        }
     } catch (error) {
         void vscode.window.showErrorMessage(errorMessage(error));
     }

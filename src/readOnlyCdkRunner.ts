@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { ChildProcess, spawn } from 'child_process';
+import { errorMessage } from './pathUtils';
 
 interface FileModeSnapshot {
     filePath: string;
@@ -22,14 +23,14 @@ async function main(): Promise<void> {
         restoreFileModes(fileModeSnapshots);
         restorePending = false;
     };
-    const restoreOnProcessExit = (): void => {
+    const restoreSafely = (): void => {
         try {
             restoreOriginalFileModes();
         } catch (error) {
             reportFailure(`恢复 CDK 工程元数据权限失败: ${errorMessage(error)}`);
         }
     };
-    process.once('exit', restoreOnProcessExit);
+    process.once('exit', restoreSafely);
 
     let stage = '解析执行参数';
     try {
@@ -42,13 +43,9 @@ async function main(): Promise<void> {
     } catch (error) {
         reportFailure(`${stage}失败: ${errorMessage(error)}`);
     } finally {
-        try {
-            restoreOriginalFileModes();
-        } catch (error) {
-            reportFailure(`恢复 CDK 工程元数据权限失败: ${errorMessage(error)}`);
-        }
+        restoreSafely();
         if (!restorePending) {
-            process.off('exit', restoreOnProcessExit);
+            process.off('exit', restoreSafely);
         }
     }
 }
@@ -107,9 +104,7 @@ export function restoreFileModes(fileModeSnapshots: readonly FileModeSnapshot[])
         }
     }
     if (firstError) {
-        throw firstError instanceof Error
-            ? firstError
-            : new Error(String(firstError));
+        throw firstError instanceof Error ? firstError : new Error(String(firstError));
     }
 }
 
@@ -141,8 +136,7 @@ async function runCdkMake(
 function registerSignalHandlers(
     child: ChildProcess,
 ): ReadonlyArray<[NodeJS.Signals, () => void]> {
-    const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
-    return signals.map((signal) => {
+    return (['SIGINT', 'SIGTERM'] as NodeJS.Signals[]).map((signal) => {
         const handler = (): void => {
             if (!child.killed) {
                 child.kill(signal);
@@ -151,10 +145,6 @@ function registerSignalHandlers(
         process.on(signal, handler);
         return [signal, handler];
     });
-}
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
 }
 
 function reportFailure(messageText: string): void {
