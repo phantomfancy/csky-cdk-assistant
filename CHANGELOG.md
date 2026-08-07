@@ -2,11 +2,11 @@
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-08-07
 
 ### 修复
 
-- 新增默认开启的 `csky-cdk-assistant.sshLoginFix` 设置；修复 Windows Remote - SSH 会话中 `LOGONSERVER` 为空时，CDK 自带的旧版 MSYS 1.0 Shell 反复等待账户查询超时、导致构建异常缓慢的问题，也可关闭该修复。详见:https://sourceforge.net/p/mingw/bugs/2344/
+- 新增默认开启的 `csky-cdk-assistant.sshLoginFix` 设置；修复 Windows Remote - SSH 会话中 `LOGONSERVER` 为空时，CDK 自带的旧版 MSYS 1.0 Shell 反复等待账户查询超时、导致构建异常缓慢的问题，也可关闭该修复。详见: https://sourceforge.net/p/mingw/bugs/2344/
 
 ## [0.2.0] - 2026-07-17
 
