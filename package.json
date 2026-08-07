@@ -18,6 +18,9 @@
     "engines": {
         "vscode": "^1.125.0"
     },
+    "extensionKind": [
+        "workspace"
+    ],
     "categories": [
         "Other"
     ],
@@ -113,6 +116,12 @@
                     "default": false,
                     "scope": "window",
                     "description": "Protect .cdkws and referenced .cdkproj files from all changes while cdk-make.exe runs. Disable this to allow cdk-make.exe to update project metadata."
+                },
+                "csky-cdk-assistant.sshLoginFix": {
+                    "type": "boolean",
+                    "default": true,
+                    "scope": "machine",
+                    "description": "%configuration.sshLoginFix.description%"
                 },
                 "csky-cdk-assistant.problemMatchers": {
                     "type": "array",

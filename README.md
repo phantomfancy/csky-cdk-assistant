@@ -15,12 +15,13 @@ The extension discovers CDK metadata itself and does not require a companion CLI
 - Store the selection in `.vscode/csky-cdk.json` with workspace-relative paths.
 - Diagnose the `cdk-make.exe` path and discovered project count.
 - Optionally enable read-only mode to prevent `cdk-make.exe` from updating project metadata.
+- Avoid the legacy MSYS startup delay when building on a Windows host through VS Code Remote - SSH.
 - Provide English and Simplified Chinese command titles.
 
 ## Requirements and Scope
 
-- Windows desktop VS Code `1.125.0` or newer.
-- A local C-SKY CDK installation that provides `cdk-make.exe`.
+- Windows desktop VS Code `1.125.0` or newer, either locally or connected to a Windows host through Remote - SSH.
+- A C-SKY CDK installation on the machine where the extension runs that provides `cdk-make.exe`.
 - A folder containing a `.cdkws` file.
 
 ## Quick Start
@@ -41,6 +42,8 @@ C:/Program Files/C-Sky/CDK/cdk-make.exe
 The extension contributes the `csky-cdk` task type and provides build, rebuild, and clean tasks for each configured VS Code workspace folder. Tasks declared in `tasks.json` are resolved against the saved project selection. Build commands execute `cdk-make.exe` in the selected workspace folder with its native short options such as `-w`, `-p`, `-c`, `-d`, and `-a`.
 
 `csky-cdk-assistant.readOnlyMode` defaults to `false`, which uses the native `cdk-make.exe` behavior and may rewrite project metadata. Enable it to protect the selected `.cdkws` plus every referenced `.cdkproj` for the duration of a build.
+
+The `csky-cdk-assistant.sshLoginFix` setting is enabled by default. On a Windows Remote - SSH host, it supplies `LOGONSERVER=\\<COMPUTERNAME>` to the build task only when the SSH session left `LOGONSERVER` empty. This prevents the legacy MSYS 1.0 shell bundled with CDK from waiting for an account lookup timeout. An existing `LOGONSERVER` is never overwritten, and the setting is not persisted. Disable the setting to run with the original SSH environment.
 
 Development instructions and known issues are documented in [doc/development.md](doc/development.md).
 

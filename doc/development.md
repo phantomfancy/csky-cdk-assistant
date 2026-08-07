@@ -64,7 +64,7 @@ the same content checks used above.
 
 ## Known Issues
 
-- VS Code Web, WSL, Remote SSH, flashing, and embedded-target debugging are not supported. The extension only wraps local Windows CDK build operations.
+- VS Code Web, WSL, flashing, and embedded-target debugging are not supported. Remote - SSH is supported when the remote extension host is Windows and CDK is installed there.
 - Malformed Workspace or project XML is reported and skipped without hiding other valid projects.
 - Projects without any BuildSet cannot be selected for a build.
 - Only the first workspace folder is shown in the status bar; commands prompt for a folder in multi-root workspaces.

@@ -316,6 +316,11 @@ function createTask(
             (entry): entry is [string, string] => entry[1] !== undefined,
         ),
     );
+    const sshLoginFix = vscode.workspace
+        .getConfiguration('csky-cdk-assistant', folder.uri)
+        .get<boolean>('sshLoginFix', true);
+    const remoteSshEnvironment = resolveRemoteSshEnvironment(sshLoginFix);
+    Object.assign(environment, remoteSshEnvironment);
     environment.ELECTRON_RUN_AS_NODE = '1';
     const execution = readOnlyMode
         ? new vscode.ProcessExecution(
@@ -331,7 +336,7 @@ function createTask(
         : new vscode.ProcessExecution(
             executable,
             args,
-            { cwd: folder.uri.fsPath },
+            { cwd: folder.uri.fsPath, env: remoteSshEnvironment },
         );
     const task = new vscode.Task(
         { type: 'csky-cdk', action, folder: folder.name },
@@ -352,6 +357,23 @@ function createTask(
         clear: true,
     };
     return task;
+}
+
+export function resolveRemoteSshEnvironment(
+    enabled = true,
+    remoteName = vscode.env.remoteName,
+    environment: NodeJS.ProcessEnv = process.env,
+): { [key: string]: string } | undefined {
+    const computerName = environment.COMPUTERNAME;
+    if (
+        !enabled ||
+        remoteName !== 'ssh-remote' ||
+        environment.LOGONSERVER ||
+        !computerName
+    ) {
+        return undefined;
+    }
+    return { LOGONSERVER: `\\\\${computerName}` };
 }
 
 async function openConfiguration(): Promise<void> {

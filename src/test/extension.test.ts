@@ -2,20 +2,68 @@ import * as assert from 'assert';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { CdkTaskProvider } from '../extensionMain';
+import { CdkTaskProvider, resolveRemoteSshEnvironment } from '../extensionMain';
 import { saveSelection } from '../projectConfig';
 
 suite('Extension Test Suite', () => {
+    test('repairs an empty logon server only for Windows Remote SSH', () => {
+        assert.deepStrictEqual(
+            resolveRemoteSshEnvironment(true, 'ssh-remote', {
+                COMPUTERNAME: 'BUILD-SERVER',
+                LOGONSERVER: '',
+            }),
+            { LOGONSERVER: String.raw`\\BUILD-SERVER` },
+        );
+        assert.strictEqual(
+            resolveRemoteSshEnvironment(true, 'ssh-remote', {
+                COMPUTERNAME: 'BUILD-SERVER',
+                LOGONSERVER: String.raw`\\DOMAIN-CONTROLLER`,
+            }),
+            undefined,
+        );
+        assert.strictEqual(
+            resolveRemoteSshEnvironment(true, undefined, {
+                COMPUTERNAME: 'BUILD-SERVER',
+                LOGONSERVER: '',
+            }),
+            undefined,
+        );
+        assert.strictEqual(
+            resolveRemoteSshEnvironment(false, undefined, {
+                COMPUTERNAME: 'BUILD-SERVER',
+                LOGONSERVER: '',
+            }),
+            undefined,
+        );
+        assert.strictEqual(
+            resolveRemoteSshEnvironment(true, 'ssh-remote', { LOGONSERVER: '' }),
+            undefined,
+        );
+        assert.strictEqual(
+            resolveRemoteSshEnvironment(false, 'ssh-remote', {
+                COMPUTERNAME: 'BUILD-SERVER',
+                LOGONSERVER: '',
+            }),
+            undefined,
+        );
+    });
+
     test('activates and registers its public commands', async () => {
         const extension = vscode.extensions.getExtension(
             'phantomfancy.csky-cdk-assistant',
         );
         assert.ok(extension, 'development extension was not loaded');
         await extension.activate();
+        assert.deepStrictEqual(extension.packageJSON.extensionKind, ['workspace']);
         const readOnlySetting = extension.packageJSON.contributes
             .configuration.properties['csky-cdk-assistant.readOnlyMode'];
         assert.strictEqual(readOnlySetting.type, 'boolean');
         assert.strictEqual(readOnlySetting.default, false);
+        const sshLoginFixSetting = extension.packageJSON.contributes
+            .configuration.properties['csky-cdk-assistant.sshLoginFix'];
+        assert.strictEqual(sshLoginFixSetting.type, 'boolean');
+        assert.strictEqual(sshLoginFixSetting.default, true);
+        assert.strictEqual(sshLoginFixSetting.scope, 'machine');
 
         const commands = await vscode.commands.getCommands(true);
         for (const command of extension.packageJSON.contributes.commands) {

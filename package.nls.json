@@ -10,5 +10,6 @@
     "command.refresh": "C-SKY CDK: Refresh Projects",
     "command.openConfiguration": "C-SKY CDK: Open Assistant Configuration",
     "command.doctor": "C-SKY CDK: Run Doctor",
-    "command.showHelp": "C-SKY CDK: Show Help"
+    "command.showHelp": "C-SKY CDK: Show Help",
+    "configuration.sshLoginFix.description": "SSH login fix: prevent slow CDK builds on SSH sessions.When a SSH session has an empty LOGONSERVER, this error occurs. Local builds are never changed."
 }

@@ -15,12 +15,13 @@
 - 使用相对路径将选择结果保存到 `.vscode/csky-cdk.json`。
 - 检查 `cdk-make.exe` 路径、文件信息和项目发现结果。
 - 可开启只读模式，阻止 `cdk-make.exe` 更新工程元数据。
+- 通过 VS Code Remote - SSH 在 Windows 主机上构建时，避免旧版 MSYS Shell 启动延迟。
 - 提供英文和简体中文命令标题。
 
 ## 要求与支持范围
 
-- Windows 桌面版 VS Code `1.125.0` 或更高版本。
-- 已安装 C-SKY CDK，并包含 `cdk-make.exe`。
+- Windows 桌面版 VS Code `1.125.0` 或更高版本，可在本机使用，也可通过 Remote - SSH 连接 Windows 主机。
+- 运行扩展的计算机上已安装 C-SKY CDK，并包含 `cdk-make.exe`。
 - 打开的目录中包含 `.cdkws` 文件。
 
 ## 快速开始
@@ -41,6 +42,8 @@ C:/Program Files/C-Sky/CDK/cdk-make.exe
 扩展提供 `csky-cdk` 任务类型，并为每个已配置的 VS Code 工作区目录生成 build、rebuild 和 clean 任务。构建命令使用 `cdk-make.exe` 原生短参数，例如 `-w`、`-p`、`-c`、`-d` 和 `-a`。
 
 `csky-cdk-assistant.readOnlyMode` 默认为 `false`，此时使用 `cdk-make.exe` 的原生行为，工程元数据可能被改写。开启后会在构建期间保护所选 `.cdkws` 及其引用的全部 `.cdkproj`。
+
+`csky-cdk-assistant.sshLoginFix`（SSH 登录修复）默认开启。在 Windows Remote - SSH 主机上，如果 SSH 会话中的 `LOGONSERVER` 为空，扩展仅为构建任务补充 `LOGONSERVER=\\<COMPUTERNAME>`，避免 CDK 自带的旧版 MSYS 1.0 Shell 等待账户查询超时。已有的 `LOGONSERVER` 不会被覆盖，此设置也不会持久化。关闭该设置后使用原始 SSH 环境构建。
 
 开发说明和已知问题见英文文档 [doc/development.md](doc/development.md)。
 

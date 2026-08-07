@@ -44,6 +44,8 @@
 `cdk-make.exe`默认运行时有可能修改`.cdkws`和`.cdkproj`内容，如果你不希望这样，可以开启只读模式。
 开启后，构建期间会保护所选 `.cdkws` 及其引用的全部 `.cdkproj`，禁止 `cdk-make.exe` 改写任何内容。
 
+`csky-cdk-assistant.sshLoginFix`（SSH 登录修复）默认开启。通过 VS Code Remote - SSH 连接 Windows 主机时，如果远端会话的 `LOGONSERVER` 为空，扩展会仅在构建任务中将其设为 `\\<COMPUTERNAME>`。这可避免 CDK 自带的旧版 MSYS 1.0 Shell 在每次启动时等待账户查询超时。已有值不会被覆盖，也不会修改系统环境变量。关闭该设置后使用原始 SSH 环境构建。
+
 ---
 
 # C-SKY CDK Assistant Help
@@ -87,3 +89,5 @@ The `csky-cdk-assistant.cdkMakePath` extension setting is the global default. A 
 Build tasks use the `$gcc` problem matcher by default. Set `csky-cdk-assistant.problemMatchers` to `[]` if the toolchain does not emit GCC-compatible diagnostics.
 
 `csky-cdk-assistant.readOnlyMode` defaults to `false`, so `cdk-make.exe` runs directly and may update project metadata. Enable it to protect the selected `.cdkws` and every referenced `.cdkproj` from all writes while a build runs.
+
+`csky-cdk-assistant.sshLoginFix` is enabled by default. When connected to a Windows host through VS Code Remote - SSH, the extension sets `LOGONSERVER` to `\\<COMPUTERNAME>` for the build task only if the remote session left it empty. This avoids an account lookup timeout each time CDK's legacy MSYS 1.0 shell starts. Existing values are preserved, and no system environment variable is changed. Disable the setting to build with the original SSH environment.
