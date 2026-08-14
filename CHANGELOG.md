@@ -71,6 +71,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - 通过 `cdk-make.exe` 和 VS Code Tasks 执行生成、重新生成、清理和生成全部项目操作。
 - 新增命令面板操作、键盘快捷键、项目状态、诊断和 Extension Host 测试。
 
+[0.3.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.0.4...v0.1.0
 [0.0.4]: https://github.com/phantomfancy/csky-cdk-assistant/compare/0e7ad14...c2c931c
 [0.0.3]: https://github.com/phantomfancy/csky-cdk-assistant/compare/e650386...0e7ad14
 [0.0.2]: https://github.com/phantomfancy/csky-cdk-assistant/compare/c75dfc4...e650386

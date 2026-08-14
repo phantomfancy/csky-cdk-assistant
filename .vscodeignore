@@ -6,12 +6,13 @@
 *.code-workspace
 src/**
 scripts/**
-doc/improvement-plan.md
+doc/**
+!doc/development.md
+!doc/help.md
 *.vsix
 csky-cdk-assistant-*/**
 .gitignore
 .yarnrc
-vsc-extension-quickstart.md
 **/tsconfig.json
 **/.oxlintrc.json
 **/*.map
