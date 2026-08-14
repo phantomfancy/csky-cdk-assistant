@@ -7,7 +7,7 @@ import {
     discoverProjects,
     parseProjectXml,
     resolveCdkMakePath,
-} from '../cdk';
+} from '../core/cdk';
 
 suite('C-SKY CDK XML parser', () => {
     test('parses project metadata and BuildSets', () => {

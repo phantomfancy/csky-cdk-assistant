@@ -3,12 +3,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { resolveWorkspaceMetadataFiles } from '../cdk';
+import { resolveWorkspaceMetadataFiles } from '../core/cdk';
 import {
     makeFilesReadOnly,
     parseRunnerInvocation,
     restoreFileModes,
-} from '../readOnlyCdkRunner';
+} from '../features/build/readOnlyCdkRunner';
 
 suite('C-SKY CDK read-only runner', () => {
     test('validates the runner invocation', () => {

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { ChildProcess, spawn } from 'child_process';
-import { errorMessage } from './pathUtils';
+import { errorMessage } from '../../core/pathUtils';
 
 interface FileModeSnapshot {
     filePath: string;

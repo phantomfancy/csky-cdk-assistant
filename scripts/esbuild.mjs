@@ -4,8 +4,8 @@ const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
 const options = {
     entryPoints: [
-        'src/extensionMain.ts',
-        'src/readOnlyCdkRunner.ts',
+        'src/core/extensionMain.ts',
+        'src/features/build/readOnlyCdkRunner.ts',
     ],
     bundle: true,
     platform: 'node',

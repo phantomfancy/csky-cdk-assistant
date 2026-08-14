@@ -7,8 +7,8 @@ import {
     parseProjectConfig,
     projectConfigUri,
     selectionsEqual,
-} from '../projectConfig';
-import { samePath } from '../pathUtils';
+} from '../core/projectConfig';
+import { samePath } from '../core/pathUtils';
 
 suite('C-SKY CDK project configuration', () => {
     test('parses workspace configuration', () => {

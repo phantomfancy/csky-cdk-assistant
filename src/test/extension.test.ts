@@ -2,8 +2,8 @@ import * as assert from 'assert';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { CdkTaskProvider, resolveRemoteSshEnvironment } from '../extensionMain';
-import { saveSelection } from '../projectConfig';
+import { CdkTaskProvider, resolveRemoteSshEnvironment } from '../core/extensionMain';
+import { saveSelection } from '../core/projectConfig';
 
 suite('Extension Test Suite', () => {
     test('repairs an empty logon server only for Windows Remote SSH', () => {
