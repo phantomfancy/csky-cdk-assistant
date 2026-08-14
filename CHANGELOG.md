@@ -2,6 +2,15 @@
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.3.1] - 2026-08-14
+
+- **架构优化**，改为core-feature-test结构，BuildRunner作为feature里的一个部分/插件存在，这样方便维护和扩展功能；
+- 改进路径比较、配置解析。
+- 优化XML解码，XML解码不再硬编码UTF-8，支持UTF-8/UTF-16 BOM与GBK/Latin-1 等非UTF-8编码。
+- 升级包依赖，升级Node16到NodeNext。
+- 文档整理，合并README。
+- 添加release脚本，可以`npm run release -- x.y.z`快速发布。
+
 ## [0.3.0] - 2026-08-07
 
 ### 修复
@@ -71,6 +80,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - 通过 `cdk-make.exe` 和 VS Code Tasks 执行生成、重新生成、清理和生成全部项目操作。
 - 新增命令面板操作、键盘快捷键、项目状态、诊断和 Extension Host 测试。
 
+[0.3.1]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.0.4...v0.1.0
