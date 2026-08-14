@@ -161,6 +161,7 @@
     "scripts": {
         "vscode:prepublish": "npm run compile:production",
         "package": "vsce package",
+        "release": "node scripts/release.mjs",
         "verify:package": "node scripts/verify-package.mjs",
         "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
         "compile": "npm run clean && tsc -p ./ && npm run bundle",

@@ -51,6 +51,34 @@ Install the verified package locally with:
 code --install-extension ./csky-cdk-assistant-local.vsix
 ```
 
+## release
+
+Prepare and publish an exact stable version from `main` with:
+
+```powershell
+npm run release -- 0.x.x
+```
+
+The interactive script requires Git, GitHub CLI (`gh`), npm, and the VS Code
+`code` command. It requires matching `package.json` and `package-lock.json`
+versions, a clean tracked worktree, an authenticated GitHub CLI session, and an
+existing tag for the current version. Untracked files are reported but are never
+included in the release commit.
+
+The script installs locked dependencies, tests VS Code 1.125.0 and stable,
+updates both package versions, packages and verifies the versioned VSIX, and
+opens `CHANGELOG.md` for editing. It then creates a `release: version X.Y.Z`
+commit and an annotated `vX.Y.Z` tag. After final confirmation, the commit and
+tag are pushed atomically. The script waits for the GitHub Release workflow and
+verifies that the release contains the expected VSIX. It does not publish to the
+VS Code Marketplace.
+
+If the script stops before creating a commit, inspect and preserve any release
+notes in `CHANGELOG.md`, then either finish the three release files manually or
+restore `package.json`, `package-lock.json`, and `CHANGELOG.md` before retrying.
+If the local commit and tag were created but not pushed, use the exact atomic
+push command printed by the script.
+
 If npm cannot write to the default user cache directory on Windows, use a workspace-local temporary cache:
 
 ```powershell

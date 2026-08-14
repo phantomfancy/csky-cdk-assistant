@@ -5,7 +5,7 @@ const files = (await listFiles({
     packageManager: PackageManager.None,
 })).map((file) => file.replaceAll('\\', '/'));
 const forbidden = files.filter((file) =>
-    /^(?:\.github|\.npm-cache|\.vscode(?:-test)?|node_modules|scripts|src)\//i
+    /^(?:\.github|\.npm-cache|\.vscode(?:-test)?|node_modules|scripts|src|temp)\//i
         .test(file) ||
     /\.(?:map|ts|vsix)$/i.test(file));
 if (forbidden.length > 0) {

@@ -2,6 +2,7 @@
 .vscode-test/**
 .github/**
 .npm-cache/**
+temp/**
 **/node_modules/**
 *.code-workspace
 src/**
