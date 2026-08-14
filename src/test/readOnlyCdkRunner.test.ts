@@ -80,4 +80,37 @@ suite('C-SKY CDK read-only runner', () => {
             await vscode.workspace.fs.delete(root, { recursive: true, useTrash: false });
         }
     });
+
+    test('resolves metadata files from a UTF-16 BOM workspace', () => {
+        const root = path.join(
+            os.tmpdir(),
+            `csky-cdk-assistant-utf16-${process.pid}-${Date.now()}`,
+        );
+        const workspace = path.join(root, 'utf16.cdkws');
+        const project = path.join(root, 'utf16.cdkproj');
+        try {
+            fs.mkdirSync(root, { recursive: true });
+            fs.writeFileSync(
+                workspace,
+                Buffer.concat([
+                    Buffer.from([0xff, 0xfe]),
+                    Buffer.from(
+                        '<CDK_Workspace Name="utf16">' +
+                        '<Project Name="app" Path="utf16.cdkproj"/>' +
+                        '</CDK_Workspace>',
+                        'utf16le',
+                    ),
+                ]),
+            );
+
+            const metadataFiles = resolveWorkspaceMetadataFiles(workspace);
+
+            assert.deepStrictEqual(
+                metadataFiles.map((filePath) => path.normalize(filePath)),
+                [workspace, project].map(path.normalize),
+            );
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
 });

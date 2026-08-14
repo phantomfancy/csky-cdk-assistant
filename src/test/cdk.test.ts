@@ -115,6 +115,91 @@ suite('C-SKY CDK XML parser', () => {
         }
     });
 
+    test('honours a declared encoding when bytes are also valid UTF-8', async () => {
+        const root = vscode.Uri.file(path.join(
+            os.tmpdir(),
+            `csky-cdk-assistant-decl-${process.pid}-${Date.now()}`,
+        ));
+        const project = vscode.Uri.joinPath(root, 'app.cdkproj');
+        try {
+            await vscode.workspace.fs.createDirectory(root);
+            await vscode.workspace.fs.writeFile(
+                vscode.Uri.joinPath(root, 'decl.cdkws'),
+                new TextEncoder().encode(
+                    '<CDK_Workspace Name="decl">' +
+                    '<Project Name="app" Path="app.cdkproj"/>' +
+                    '</CDK_Workspace>',
+                ),
+            );
+            // ISO-8859-1 下 "\u00c3\u00a9"（Ã©）编码为字节 C3 A9，
+            // 而 C3 A9 恰好也是合法 UTF-8（é）；必须按声明解码为 Ã© 而非 é。
+            await vscode.workspace.fs.writeFile(
+                project,
+                Buffer.from(
+                    '<?xml version="1.0" encoding="ISO-8859-1"?>\r\n' +
+                    '<Project Name="\u00c3\u00a9">' +
+                    '<BuildConfigs><BuildConfig Name="Debug"/></BuildConfigs>' +
+                    '</Project>\r\n',
+                    'latin1',
+                ),
+            );
+
+            const report = await discoverProjects({
+                uri: root,
+                name: 'decl_fixture',
+                index: 0,
+            });
+
+            assert.strictEqual(report.workspaces[0].projects[0].name, '\u00c3\u00a9');
+        } finally {
+            await vscode.workspace.fs.delete(root, { recursive: true, useTrash: false });
+        }
+    });
+
+    test('decodes a UTF-8 BOM and a non-UTF-8 declared encoding', async () => {
+        const root = vscode.Uri.file(path.join(
+            os.tmpdir(),
+            `csky-cdk-assistant-encoding-${process.pid}-${Date.now()}`,
+        ));
+        const workspace = vscode.Uri.joinPath(root, 'enc.cdkws');
+        const project = vscode.Uri.joinPath(root, 'app.cdkproj');
+        try {
+            await vscode.workspace.fs.createDirectory(root);
+            await vscode.workspace.fs.writeFile(
+                workspace,
+                Buffer.concat([
+                    Buffer.from([0xef, 0xbb, 0xbf]),
+                    Buffer.from([
+                        '<CDK_Workspace Name="enc">',
+                        '    <Project Name="app" Path="app.cdkproj"/>',
+                        '</CDK_Workspace>',
+                    ].join('\r\n'), 'utf8'),
+                ]),
+            );
+            await vscode.workspace.fs.writeFile(
+                project,
+                Buffer.from(
+                    '<?xml version="1.0" encoding="ISO-8859-1"?>\r\n' +
+                    '<Project Name="app \u00e9">' +
+                    '<BuildConfigs><BuildConfig Name="Debug"/></BuildConfigs>' +
+                    '</Project>\r\n',
+                    'latin1',
+                ),
+            );
+
+            const report = await discoverProjects({
+                uri: root,
+                name: 'encoding_fixture',
+                index: 0,
+            });
+
+            assert.strictEqual(report.workspaces.length, 1);
+            assert.strictEqual(report.workspaces[0].projects[0].name, 'app \u00e9');
+        } finally {
+            await vscode.workspace.fs.delete(root, { recursive: true, useTrash: false });
+        }
+    });
+
     test('maps workspace selection to cdk-make arguments', () => {
         assert.deepStrictEqual(
             buildArguments({

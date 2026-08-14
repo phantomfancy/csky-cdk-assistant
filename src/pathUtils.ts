@@ -3,8 +3,11 @@ export function normalizePathSeparators(filePath: string): string {
 }
 
 export function samePath(left: string, right: string): boolean {
-    return normalizePathSeparators(left).toLowerCase() ===
-        normalizePathSeparators(right).toLowerCase();
+    const normalizedLeft = normalizePathSeparators(left);
+    const normalizedRight = normalizePathSeparators(right);
+    return process.platform === 'win32'
+        ? normalizedLeft.toLowerCase() === normalizedRight.toLowerCase()
+        : normalizedLeft === normalizedRight;
 }
 
 export function errorMessage(error: unknown): string {

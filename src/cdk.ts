@@ -130,7 +130,7 @@ export function buildArguments(
 export function resolveWorkspaceMetadataFiles(workspacePath: string): string[] {
     const resolvedWorkspace = path.resolve(workspacePath);
     const document = object(
-        xmlParser.parse(fs.readFileSync(resolvedWorkspace, 'utf8')),
+        xmlParser.parse(decodeXmlBytes(fs.readFileSync(resolvedWorkspace))),
         'XML document',
     );
     const workspace = object(document.CDK_Workspace, 'CDK_Workspace');
@@ -265,14 +265,38 @@ function discoveryExcludePattern(folder: vscode.WorkspaceFolder): string {
 
 async function readText(uri: vscode.Uri): Promise<string> {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(
-            await vscode.workspace.fs.readFile(uri),
-        );
+        return decodeXmlBytes(await vscode.workspace.fs.readFile(uri));
     } catch (error) {
         throw new Error(
             `无法读取 ${normalizePathSeparators(uri.fsPath)}: ${errorMessage(error)}`,
         );
     }
+}
+
+function decodeXmlBytes(bytes: Uint8Array): string {
+    // BOM 优先级最高：UTF-16LE / UTF-16BE / UTF-8。
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+        return new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+        return new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(3));
+    }
+    // 无 BOM 时遵循 XML 声明中的 encoding，仅在没有声明时才默认 UTF-8。
+    const encoding = declaredXmlEncoding(bytes) ?? 'utf-8';
+    try {
+        return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch (error) {
+        throw new Error(`无法以 ${encoding} 编码解码 XML: ${errorMessage(error)}`);
+    }
+}
+
+function declaredXmlEncoding(bytes: Uint8Array): string | undefined {
+    const head = new TextDecoder('latin1').decode(bytes.subarray(0, 200));
+    const match = /<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(head);
+    return match?.[1]?.trim();
 }
 
 function object(value: unknown, name: string): XmlObject {

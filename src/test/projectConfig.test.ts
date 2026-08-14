@@ -8,6 +8,7 @@ import {
     projectConfigUri,
     selectionsEqual,
 } from '../projectConfig';
+import { samePath } from '../pathUtils';
 
 suite('C-SKY CDK project configuration', () => {
     test('parses workspace configuration', () => {
@@ -26,6 +27,32 @@ suite('C-SKY CDK project configuration', () => {
                 buildConfig: 'BuildSet',
                 cdkMakePath: 'D:/CDK/cdk-make.exe',
             },
+        );
+    });
+
+    test('trims surrounding whitespace in string fields', () => {
+        assert.deepStrictEqual(
+            parseProjectConfig(JSON.stringify({
+                schemaVersion: 1,
+                workspace: '  test/test.cdkws  ',
+                project: ' app ',
+                buildConfig: ' BuildSet ',
+                cdkMakePath: ' D:/CDK/cdk-make.exe ',
+            })),
+            {
+                schemaVersion: 1,
+                workspace: 'test/test.cdkws',
+                project: 'app',
+                buildConfig: 'BuildSet',
+                cdkMakePath: 'D:/CDK/cdk-make.exe',
+            },
+        );
+    });
+
+    test('compares paths case-insensitively only on Windows', () => {
+        assert.strictEqual(
+            samePath('a/B.cdkws', 'a/b.cdkws'),
+            process.platform === 'win32',
         );
     });
 

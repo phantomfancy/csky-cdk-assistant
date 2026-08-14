@@ -136,15 +136,34 @@ async function runCdkMake(
 function registerSignalHandlers(
     child: ChildProcess,
 ): ReadonlyArray<[NodeJS.Signals, () => void]> {
+    let terminating = false;
     return (['SIGINT', 'SIGTERM'] as NodeJS.Signals[]).map((signal) => {
         const handler = (): void => {
-            if (!child.killed) {
-                child.kill(signal);
+            if (terminating) {
+                return;
             }
+            terminating = true;
+            terminateChild(child, signal);
         };
         process.on(signal, handler);
         return [signal, handler];
     });
+}
+
+function terminateChild(child: ChildProcess, signal: NodeJS.Signals): void {
+    if (child.pid === undefined) {
+        return;
+    }
+    if (process.platform === 'win32') {
+        // Windows 没有 POSIX 信号语义，child.kill('SIGTERM'/'SIGINT') 会直接强制结束进程；
+        // 用 taskkill /T 终止整个进程树，避免 cdk-make 启动的编译器、链接器等子进程成为孤儿。
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore',
+        });
+        return;
+    }
+    child.kill(signal);
 }
 
 function reportFailure(messageText: string): void {

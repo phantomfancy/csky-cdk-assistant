@@ -187,7 +187,7 @@ function requiredString(value: unknown, name: string): string {
     if (!result?.trim()) {
         throw new Error(`${name} 必须是非空字符串`);
     }
-    return result;
+    return result.trim();
 }
 
 function optionalString(value: unknown, name: string): string | undefined {
