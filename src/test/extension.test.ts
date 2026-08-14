@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { CdkTaskProvider, resolveRemoteSshEnvironment } from '../core/extensionMain';
+import { BuildRunner, resolveRemoteSshEnvironment } from '../features/build';
 import { saveSelection } from '../core/projectConfig';
 
 suite('Extension Test Suite', () => {
@@ -114,8 +114,10 @@ suite('Extension Test Suite', () => {
                 'fixture',
                 'csky-cdk',
             );
+            const runner = (readOnlyMode?: boolean): BuildRunner =>
+                new BuildRunner(async () => undefined, readOnlyMode);
 
-            const resolved = await new CdkTaskProvider(true).resolveTask(unresolved);
+            const resolved = await runner(true).resolveTask(unresolved);
 
             assert.ok(resolved);
             assert.ok(resolved.execution instanceof vscode.ProcessExecution);
@@ -148,7 +150,7 @@ suite('Extension Test Suite', () => {
                 executable.fsPath.replace(/\\/g, '/'),
             );
 
-            const writable = await new CdkTaskProvider().resolveTask(unresolved);
+            const writable = await runner().resolveTask(unresolved);
 
             assert.ok(writable);
             assert.ok(writable.execution instanceof vscode.ProcessExecution);

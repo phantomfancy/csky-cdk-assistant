@@ -1,12 +1,16 @@
-import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-    buildArguments,
     discoverProjects,
     inspectCdkMake,
     resolveCdkMakePath,
-    resolveWorkspaceMetadataFiles,
 } from './cdk';
+import {
+    buildCommands,
+    BuildRunner,
+} from '../features/build';
+import {
+    CdkFeatureHost,
+} from './featurePlugin';
 import { errorMessage, normalizePathSeparators, samePath } from './pathUtils';
 import {
     loadSelection,
@@ -25,12 +29,6 @@ import {
 type SelectionMode = 'workspace' | 'project' | 'buildConfig' | 'refresh';
 
 const commandPrefix = 'csky-cdk-assistant';
-const buildCommands: readonly [BuildAction, string, string, number][] = [
-    ['build', '$(play)', 'C-SKY CDK: 生成当前项目', 99],
-    ['rebuild', '$(sync)', 'C-SKY CDK: 重新生成当前项目', 98],
-    ['clean', '$(trash)', 'C-SKY CDK: 清理当前项目', 97],
-];
-
 interface StatusBarControls {
     selection: vscode.StatusBarItem;
     actions: vscode.StatusBarItem[];
@@ -40,11 +38,14 @@ export function activate(context: vscode.ExtensionContext): void {
     const status = createStatusBarControls();
     const output = vscode.window.createOutputChannel('C-SKY CDK');
     context.subscriptions.push(status.selection, ...status.actions, output);
-    const register = (id: string, handler: () => unknown): void => {
-        context.subscriptions.push(
+    const featureHost: CdkFeatureHost = {
+        registerCommand: (id, handler) =>
             vscode.commands.registerCommand(commandId(id), handler),
-        );
+        registerTaskProvider: (type, provider) =>
+            vscode.tasks.registerTaskProvider(type, provider),
     };
+    const register = (id: string, handler: () => unknown): void =>
+        void context.subscriptions.push(featureHost.registerCommand(id, handler));
 
     register('configureCdkMake', configureCdkMake);
     register('selectWorkspace', () => selectConfiguration(status, 'workspace'));
@@ -54,58 +55,14 @@ export function activate(context: vscode.ExtensionContext): void {
     register('openConfiguration', openConfiguration);
     register('doctor', () => runDoctor(output));
     register('showHelp', showHelp);
-    for (const [action] of buildCommands) {
-        register(action, () => runSelected(status, action));
-    }
-    register('buildAll', () => runSelected(status, 'build', true));
-
+    const buildRunner: BuildRunner = new BuildRunner(
+        (action, all) => runSelected(status, buildRunner, action, all),
+    );
+    const plugins = [buildRunner];
     context.subscriptions.push(
-        vscode.tasks.registerTaskProvider('csky-cdk', new CdkTaskProvider()),
+        ...plugins.flatMap((plugin) => plugin.activate(featureHost)),
     );
     void refreshStatus(status);
-}
-
-export class CdkTaskProvider implements vscode.TaskProvider {
-    public constructor(private readonly readOnlyModeOverride?: boolean) { }
-
-    public async provideTasks(): Promise<vscode.Task[]> {
-        const tasks: vscode.Task[] = [];
-        for (const folder of vscode.workspace.workspaceFolders ?? []) {
-            const selection = await loadSelection(folder);
-            tasks.push(...selection
-                ? buildCommands.map(([action]) =>
-                    createTask(
-                        folder,
-                        selection,
-                        action,
-                        false,
-                        this.readOnlyModeOverride,
-                    ))
-                : []);
-        }
-        return tasks;
-    }
-
-    public async resolveTask(task: vscode.Task): Promise<vscode.Task | undefined> {
-        const action = task.definition.action;
-        if (!isBuildAction(action)) {
-            return undefined;
-        }
-        const folder = taskFolder(task);
-        if (!folder) {
-            return undefined;
-        }
-        const selection = await loadSelection(folder);
-        return selection
-            ? createTask(
-                folder,
-                selection,
-                action,
-                false,
-                this.readOnlyModeOverride,
-            )
-            : undefined;
-    }
 }
 
 async function configureCdkMake(): Promise<void> {
@@ -135,6 +92,7 @@ async function configureCdkMake(): Promise<void> {
 
 async function runSelected(
     status: StatusBarControls,
+    runner: BuildRunner,
     action: BuildAction,
     all = false,
 ): Promise<void> {
@@ -148,7 +106,7 @@ async function runSelected(
             await saveSelection(folder, selection);
             updateStatus(status.selection, selection);
         }
-        await vscode.tasks.executeTask(createTask(folder, selection, action, all));
+        await vscode.tasks.executeTask(runner.createTask(folder, selection, action, all));
     });
 }
 
@@ -298,84 +256,6 @@ async function chooseFolder(): Promise<vscode.WorkspaceFolder | undefined> {
         : pickItem(folders, '选择 VS Code Workspace Folder', (folder) => folder.name);
 }
 
-function createTask(
-    folder: vscode.WorkspaceFolder,
-    selection: Selection,
-    action: BuildAction,
-    all = false,
-    readOnlyModeOverride?: boolean,
-): vscode.Task {
-    const executable = resolveCdkMakePath(selection);
-    const args = buildArguments(selection, action, all);
-    const readOnlyMode = readOnlyModeOverride ?? vscode.workspace
-        .getConfiguration('csky-cdk-assistant', folder.uri)
-        .get<boolean>('readOnlyMode', false);
-    const readOnlyRunner = path.join(__dirname, 'readOnlyCdkRunner.js');
-    const environment = Object.fromEntries(
-        Object.entries(process.env).filter(
-            (entry): entry is [string, string] => entry[1] !== undefined,
-        ),
-    );
-    const sshLoginFix = vscode.workspace
-        .getConfiguration('csky-cdk-assistant', folder.uri)
-        .get<boolean>('sshLoginFix', true);
-    const remoteSshEnvironment = resolveRemoteSshEnvironment(sshLoginFix);
-    Object.assign(environment, remoteSshEnvironment);
-    environment.ELECTRON_RUN_AS_NODE = '1';
-    const execution = readOnlyMode
-        ? new vscode.ProcessExecution(
-            process.execPath,
-            [
-                readOnlyRunner,
-                JSON.stringify(resolveWorkspaceMetadataFiles(selection.workspace)),
-                executable,
-                ...args,
-            ],
-            { cwd: folder.uri.fsPath, env: environment },
-        )
-        : new vscode.ProcessExecution(
-            executable,
-            args,
-            { cwd: folder.uri.fsPath, env: remoteSshEnvironment },
-        );
-    const task = new vscode.Task(
-        { type: 'csky-cdk', action, folder: folder.name },
-        folder,
-        `C-SKY CDK ${action}${all ? ' all' : ''}`,
-        'csky-cdk',
-        execution,
-        vscode.workspace
-            .getConfiguration('csky-cdk-assistant', folder.uri)
-            .get<string[]>('problemMatchers') ?? ['$gcc'],
-    );
-    if (action === 'build' && !all) {
-        task.group = vscode.TaskGroup.Build;
-    }
-    task.presentationOptions = {
-        reveal: vscode.TaskRevealKind.Always,
-        panel: vscode.TaskPanelKind.Dedicated,
-        clear: true,
-    };
-    return task;
-}
-
-export function resolveRemoteSshEnvironment(
-    enabled = true,
-    remoteName = vscode.env.remoteName,
-    environment: NodeJS.ProcessEnv = process.env,
-): { [key: string]: string } | undefined {
-    const computerName = environment.COMPUTERNAME;
-    if (
-        !enabled ||
-        remoteName !== 'ssh-remote' ||
-        environment.LOGONSERVER ||
-        !computerName
-    ) {
-        return undefined;
-    }
-    return { LOGONSERVER: `\\\\${computerName}` };
-}
-
 async function openConfiguration(): Promise<void> {
     await withFolder(async (folder) => {
         const selection = await loadSelection(folder);
@@ -438,20 +318,6 @@ async function runDoctor(output: vscode.OutputChannel): Promise<void> {
             `C-SKY CDK OK: ${report.workspaces.length} Workspace，${projects} Project`,
         );
     });
-}
-
-function isBuildAction(value: unknown): value is BuildAction {
-    return value === 'build' || value === 'rebuild' || value === 'clean';
-}
-
-function taskFolder(task: vscode.Task): vscode.WorkspaceFolder | undefined {
-    if (typeof task.scope === 'object' && task.scope !== null && 'uri' in task.scope) {
-        return task.scope;
-    }
-    const name = task.definition.folder;
-    return typeof name === 'string'
-        ? vscode.workspace.workspaceFolders?.find((folder) => folder.name === name)
-        : undefined;
 }
 
 function createStatusBarControls(): StatusBarControls {
