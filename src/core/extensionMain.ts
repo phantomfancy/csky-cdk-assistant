@@ -8,6 +8,7 @@ import {
     buildCommands,
     BuildRunner,
 } from '../features/build';
+import { generateCompilationDatabase } from '../features/build/compilationDatabase';
 import {
     CdkFeatureHost,
 } from './featurePlugin';
@@ -58,6 +59,34 @@ export function activate(context: vscode.ExtensionContext): void {
     const buildRunner: BuildRunner = new BuildRunner(
         (action, all) => runSelected(status, buildRunner, action, all),
     );
+    const exportingFolders = new Set<string>();
+    register('generateCompileCommands', () => withSelected(status, async (folder, selection) => {
+        const key = folder.uri.toString();
+        if (exportingFolders.has(key)) {
+            throw new Error('当前工作区正在生成 compile_commands.json');
+        }
+        const execution = buildRunner.createExecution(
+            folder, selection, 'rebuild', false, ['--verbose'],
+        );
+        exportingFolders.add(key);
+        try {
+            const count = await vscode.window.withProgress(
+                {
+                    location: vscode.ProgressLocation.Notification,
+                    title: '正在重建 CDK 项目并生成 compile_commands.json',
+                },
+                () => generateCompilationDatabase(folder, selection.workspace, execution, output),
+            );
+            void vscode.window.showInformationMessage(
+                `已生成 compile_commands.json（${count} 条编译命令）`,
+            );
+        } catch (error) {
+            output.show(true);
+            throw error;
+        } finally {
+            exportingFolders.delete(key);
+        }
+    }));
     const plugins = [buildRunner];
     context.subscriptions.push(
         ...plugins.flatMap((plugin) => plugin.activate(featureHost)),
@@ -96,6 +125,15 @@ async function runSelected(
     action: BuildAction,
     all = false,
 ): Promise<void> {
+    await withSelected(status, async (folder, selection) => {
+        await vscode.tasks.executeTask(runner.createTask(folder, selection, action, all));
+    });
+}
+
+async function withSelected(
+    status: StatusBarControls,
+    action: (folder: vscode.WorkspaceFolder, selection: Selection) => Promise<void>,
+): Promise<void> {
     await withFolder(async (folder) => {
         const saved = await loadSelection(folder);
         const selection = saved ?? await chooseSelection(folder);
@@ -106,7 +144,7 @@ async function runSelected(
             await saveSelection(folder, selection);
             updateStatus(status.selection, selection);
         }
-        await vscode.tasks.executeTask(runner.createTask(folder, selection, action, all));
+        await action(folder, selection);
     });
 }
 

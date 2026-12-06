@@ -5,6 +5,7 @@
     "command.selectBuildSet": "C-SKY CDK: Select BuildSet",
     "command.build": "C-SKY CDK: Build",
     "command.rebuild": "C-SKY CDK: Rebuild",
+    "command.generateCompileCommands": "C-SKY CDK: Rebuild and Generate compile_commands.json",
     "command.clean": "C-SKY CDK: Clean",
     "command.buildAll": "C-SKY CDK: Build All Projects",
     "command.refresh": "C-SKY CDK: Refresh Projects",

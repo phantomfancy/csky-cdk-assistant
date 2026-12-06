@@ -12,6 +12,7 @@
 
 - `C-SKY CDK: Build`: Build the selected project.
 - `C-SKY CDK: Rebuild`: Rebuild the selected project.
+- `C-SKY CDK: Rebuild and Generate compile_commands.json`: Rebuild the selected project and BuildSet, then write the compilation database to the VS Code workspace folder. Build output is available in the C-SKY CDK Output channel.
 - `C-SKY CDK: Clean`: Clean the selected project.
 - `C-SKY CDK: Build All Projects`: Build all projects in the selected Workspace.
 - `C-SKY CDK: Refresh Projects`: Rescan CDK projects.
@@ -58,6 +59,7 @@ Build tasks use the `$gcc` problem matcher by default. Set `csky-cdk-assistant.p
 
 - `C-SKY CDK: 生成 (Build)`: 生成当前项目。
 - `C-SKY CDK: 重新生成 (Rebuild)`: 重新生成当前项目。
+- `C-SKY CDK: 重新构建并生成 compile_commands.json` 使用当前项目和 BuildSet 重新构建，在 VS Code 工作区目录下生成编译数据库。构建日志见 C-SKY CDK 输出面板。
 - `C-SKY CDK: 清理 (Clean)`: 清理当前项目。
 - `C-SKY CDK: 生成所有项目 (Build All Projects)`: 生成当前 Workspace 下所有项目。
 - `C-SKY CDK: 刷新项目 (Refresh Projects)`: 重新扫描 CDK 项目。

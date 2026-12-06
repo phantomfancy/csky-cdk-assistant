@@ -63,39 +63,7 @@ export class BuildRunner implements CdkFeaturePlugin, vscode.TaskProvider {
         action: BuildAction,
         all = false,
     ): vscode.Task {
-        const executable = resolveCdkMakePath(selection);
-        const args = buildArguments(selection, action, all);
-        const readOnlyMode = this.readOnlyModeOverride ?? vscode.workspace
-            .getConfiguration('csky-cdk-assistant', folder.uri)
-            .get<boolean>('readOnlyMode', false);
-        const readOnlyRunner = resolveReadOnlyRunnerPath();
-        const environment = Object.fromEntries(
-            Object.entries(process.env).filter(
-                (entry): entry is [string, string] => entry[1] !== undefined,
-            ),
-        );
-        const sshLoginFix = vscode.workspace
-            .getConfiguration('csky-cdk-assistant', folder.uri)
-            .get<boolean>('sshLoginFix', true);
-        const remoteSshEnvironment = resolveRemoteSshEnvironment(sshLoginFix);
-        Object.assign(environment, remoteSshEnvironment);
-        environment.ELECTRON_RUN_AS_NODE = '1';
-        const execution = readOnlyMode
-            ? new vscode.ProcessExecution(
-                process.execPath,
-                [
-                    readOnlyRunner,
-                    JSON.stringify(resolveWorkspaceMetadataFiles(selection.workspace)),
-                    executable,
-                    ...args,
-                ],
-                { cwd: folder.uri.fsPath, env: environment },
-            )
-            : new vscode.ProcessExecution(
-                executable,
-                args,
-                { cwd: folder.uri.fsPath, env: remoteSshEnvironment },
-            );
+        const execution = this.createExecution(folder, selection, action, all);
         const task = new vscode.Task(
             { type: 'csky-cdk', action, folder: folder.name },
             folder,
@@ -115,6 +83,48 @@ export class BuildRunner implements CdkFeaturePlugin, vscode.TaskProvider {
             clear: true,
         };
         return task;
+    }
+
+    public createExecution(
+        folder: vscode.WorkspaceFolder,
+        selection: Selection,
+        action: BuildAction,
+        all = false,
+        additionalArgs: readonly string[] = [],
+    ): vscode.ProcessExecution {
+        const executable = resolveCdkMakePath(selection);
+        const args = [...buildArguments(selection, action, all), ...additionalArgs];
+        const readOnlyMode = this.readOnlyModeOverride ?? vscode.workspace
+            .getConfiguration('csky-cdk-assistant', folder.uri)
+            .get<boolean>('readOnlyMode', false);
+        const readOnlyRunner = resolveReadOnlyRunnerPath();
+        const environment = Object.fromEntries(
+            Object.entries(process.env).filter(
+                (entry): entry is [string, string] => entry[1] !== undefined,
+            ),
+        );
+        const sshLoginFix = vscode.workspace
+            .getConfiguration('csky-cdk-assistant', folder.uri)
+            .get<boolean>('sshLoginFix', true);
+        const remoteSshEnvironment = resolveRemoteSshEnvironment(sshLoginFix);
+        Object.assign(environment, remoteSshEnvironment);
+        environment.ELECTRON_RUN_AS_NODE = '1';
+        return readOnlyMode
+            ? new vscode.ProcessExecution(
+                process.execPath,
+                [
+                    readOnlyRunner,
+                    JSON.stringify(resolveWorkspaceMetadataFiles(selection.workspace)),
+                    executable,
+                    ...args,
+                ],
+                { cwd: folder.uri.fsPath, env: environment },
+            )
+            : new vscode.ProcessExecution(
+                executable,
+                args,
+                { cwd: folder.uri.fsPath, env: remoteSshEnvironment },
+            );
     }
 }
 

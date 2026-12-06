@@ -5,6 +5,7 @@
     "command.selectBuildSet": "C-SKY CDK: 选择 BuildSet",
     "command.build": "C-SKY CDK: 生成",
     "command.rebuild": "C-SKY CDK: 重新生成",
+    "command.generateCompileCommands": "C-SKY CDK: 重新构建并生成 compile_commands.json",
     "command.clean": "C-SKY CDK: 清理",
     "command.buildAll": "C-SKY CDK: 生成所有项目",
     "command.refresh": "C-SKY CDK: 刷新项目",
