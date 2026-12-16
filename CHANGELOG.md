@@ -2,6 +2,12 @@
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.3.2] - 2026-12-16
+
+### 新增
+
+- 可从命令面板一键重新构建当前选定的项目和 BuildSet，并在 VS Code 工作区根目录生成 `compile_commands.json`。
+
 ## [0.3.1] - 2026-08-14
 
 - **架构优化**，改为core-feature-test结构，BuildRunner作为feature里的一个部分/插件存在，这样方便维护和扩展功能；
@@ -80,6 +86,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - 通过 `cdk-make.exe` 和 VS Code Tasks 执行生成、重新生成、清理和生成全部项目操作。
 - 新增命令面板操作、键盘快捷键、项目状态、诊断和 Extension Host 测试。
 
+[0.3.2]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/phantomfancy/csky-cdk-assistant/compare/v0.1.0...v0.2.0
