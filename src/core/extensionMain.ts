@@ -15,10 +15,13 @@ import {
 import { errorMessage, normalizePathSeparators, samePath } from './pathUtils';
 import { workspaceQuickPickItems } from './workspacePicker';
 import {
+    getActiveWorkspace,
     loadSelection,
+    loadWorkspaceSelection,
     projectConfigUri,
     saveSelection,
     selectionsEqual,
+    setActiveWorkspace,
 } from './projectConfig';
 import {
     BuildAction,
@@ -36,8 +39,14 @@ interface StatusBarControls {
     actions: vscode.StatusBarItem[];
 }
 
+interface ExtensionState {
+    status: StatusBarControls;
+    workspaceState: vscode.Memento;
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     const status = createStatusBarControls();
+    const state = { status, workspaceState: context.workspaceState };
     const output = vscode.window.createOutputChannel('C-SKY CDK');
     context.subscriptions.push(status.selection, ...status.actions, output);
     const featureHost: CdkFeatureHost = {
@@ -49,19 +58,20 @@ export function activate(context: vscode.ExtensionContext): void {
     const register = (id: string, handler: () => unknown): void =>
         void context.subscriptions.push(featureHost.registerCommand(id, handler));
 
-    register('configureCdkMake', configureCdkMake);
-    register('selectWorkspace', () => selectConfiguration(status, 'workspace'));
-    register('selectProject', () => selectConfiguration(status, 'project'));
-    register('selectBuildSet', () => selectConfiguration(status, 'buildConfig'));
-    register('refresh', () => selectConfiguration(status, 'refresh'));
-    register('openConfiguration', openConfiguration);
-    register('doctor', () => runDoctor(output));
+    register('configureCdkMake', () => configureCdkMake(state));
+    register('selectWorkspace', () => selectConfiguration(state, 'workspace'));
+    register('selectProject', () => selectConfiguration(state, 'project'));
+    register('selectBuildSet', () => selectConfiguration(state, 'buildConfig'));
+    register('refresh', () => selectConfiguration(state, 'refresh'));
+    register('openConfiguration', () => openConfiguration(context.workspaceState));
+    register('doctor', () => runDoctor(output, context.workspaceState));
     register('showHelp', showHelp);
     const buildRunner: BuildRunner = new BuildRunner(
-        (action, all) => runSelected(status, buildRunner, action, all),
+        (action, all) => runSelected(state, buildRunner, action, all),
+        context.workspaceState,
     );
     const exportingFolders = new Set<string>();
-    register('generateCompileCommands', () => withSelected(status, async (folder, selection) => {
+    register('generateCompileCommands', () => withSelected(state, async (folder, selection) => {
         const key = folder.uri.toString();
         if (exportingFolders.has(key)) {
             throw new Error('当前工作区正在生成 compile_commands.json');
@@ -92,12 +102,13 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         ...plugins.flatMap((plugin) => plugin.activate(featureHost)),
     );
-    void refreshStatus(status);
+    void refreshStatus(state);
 }
 
-async function configureCdkMake(): Promise<void> {
+async function configureCdkMake(state: ExtensionState): Promise<void> {
     await withFolder(async (folder) => {
-        const selection = await loadSelection(folder) ?? await chooseSelection(folder);
+        const selection = await loadSelection(folder, state.workspaceState)
+            ?? (await chooseSelection(folder))?.selection;
         if (!selection) {
             return;
         }
@@ -114,43 +125,45 @@ async function configureCdkMake(): Promise<void> {
         selection.cdkMakePath = normalizePathSeparators(selected[0].fsPath);
         resolveCdkMakePath(selection);
         await saveSelection(folder, selection);
+        await setActiveWorkspace(folder, state.workspaceState, selection.workspace);
+        updateStatus(state.status.selection, selection);
         void vscode.window.showInformationMessage(
-            `已保存 cdk-make.exe 路径到 ${projectConfigUri(folder, selection).fsPath}`,
+            `已保存 cdk-make.exe 路径到 ${projectConfigUri(folder, selection.workspace).fsPath}`,
         );
     });
 }
 
 async function runSelected(
-    status: StatusBarControls,
+    state: ExtensionState,
     runner: BuildRunner,
     action: BuildAction,
     all = false,
 ): Promise<void> {
-    await withSelected(status, async (folder, selection) => {
+    await withSelected(state, async (folder, selection) => {
         await vscode.tasks.executeTask(runner.createTask(folder, selection, action, all));
     });
 }
 
 async function withSelected(
-    status: StatusBarControls,
+    state: ExtensionState,
     action: (folder: vscode.WorkspaceFolder, selection: Selection) => Promise<void>,
 ): Promise<void> {
     await withFolder(async (folder) => {
-        const saved = await loadSelection(folder);
-        const selection = saved ?? await chooseSelection(folder);
+        let selection = await loadSelection(folder, state.workspaceState);
         if (!selection) {
-            return;
-        }
-        if (!saved) {
-            await saveSelection(folder, selection);
-            updateStatus(status.selection, selection);
+            const choice = await chooseSelection(folder);
+            if (!choice) {
+                return;
+            }
+            await applySelection(state, folder, choice);
+            selection = choice.selection;
         }
         await action(folder, selection);
     });
 }
 
 async function selectConfiguration(
-    status: StatusBarControls,
+    state: ExtensionState,
     mode: SelectionMode,
 ): Promise<void> {
     await withFolder(async (folder) => {
@@ -166,34 +179,46 @@ async function selectConfiguration(
                 `C-SKY CDK: 扫描时发现 ${report.issues.length} 个配置问题，可运行 Doctor 查看详情。`,
             );
         }
-        const current = await loadSelection(folder);
-        const selection = await chooseFromReport(
-            report,
-            current,
-            mode,
-        );
-        if (!selection) {
-            return;
+        // 已经扫描过工作区，直接在本次结果中定位工程，避免再次遍历目录。
+        const active = getActiveWorkspace(folder, state.workspaceState);
+        const choice = await chooseFromReport(folder, report, active, mode);
+        if (choice) {
+            await applySelection(state, folder, choice);
         }
-        if (!selectionsEqual(current, selection)) {
-            await saveSelection(folder, selection);
-        }
-        updateStatus(status.selection, selection);
-        setActionButtonsVisible(status, true);
     });
+}
+
+interface SelectionChoice {
+    selection: Selection;
+    previous: Selection | undefined;
+}
+
+/** 切回已有工程时只更新当前路径，不重写没有变化的配置。 */
+async function applySelection(
+    state: ExtensionState,
+    folder: vscode.WorkspaceFolder,
+    { selection, previous }: SelectionChoice,
+): Promise<void> {
+    if (!selectionsEqual(previous, selection)) {
+        await saveSelection(folder, selection);
+    }
+    await setActiveWorkspace(folder, state.workspaceState, selection.workspace);
+    updateStatus(state.status.selection, selection);
+    setActionButtonsVisible(state.status, true);
 }
 
 async function chooseSelection(
     folder: vscode.WorkspaceFolder,
-): Promise<Selection | undefined> {
-    return chooseFromReport(await discoverProjects(folder), undefined, 'project');
+): Promise<SelectionChoice | undefined> {
+    return chooseFromReport(folder, await discoverProjects(folder), undefined, 'workspace');
 }
 
 async function chooseFromReport(
+    folder: vscode.WorkspaceFolder,
     report: DiscoveryReport,
-    current: Selection | undefined,
+    active: string | undefined,
     mode: SelectionMode,
-): Promise<Selection | undefined> {
+): Promise<SelectionChoice | undefined> {
     if (report.workspaces.length === 0) {
         const issueSummary = report.issues.length > 0
             ? `，并发现 ${report.issues.length} 个无效配置`
@@ -201,17 +226,26 @@ async function chooseFromReport(
         throw new Error(`当前目录中没有找到可用的 .cdkws${issueSummary}`);
     }
 
-    let workspace = report.workspaces.find((item) =>
-        current && samePath(item.path, current.workspace));
-    if (!workspace || mode === 'workspace') {
+    let workspace: WorkspaceInfo | undefined;
+    if (mode !== 'workspace') {
+        if (active) {
+            workspace = report.workspaces.find((item) => samePath(item.path, active));
+        } else if (report.workspaces.length === 1) {
+            workspace = report.workspaces[0];
+        }
+    }
+    if (!workspace) {
         workspace = (await vscode.window.showQuickPick(
             workspaceQuickPickItems(report.workspaces),
             { placeHolder: '选择 CDK Workspace', matchOnDescription: true },
         ))?.item;
+        if (!workspace) {
+            return undefined;
+        }
     }
-    if (!workspace) {
-        return undefined;
-    }
+
+    // 先确定 .cdkws，再读取它自己的项目、BuildSet 和工具链配置。
+    const current = await loadWorkspaceSelection(folder, workspace.path);
     let project = workspace.projects.find((item) => item.name === current?.project);
     if (!project || mode === 'workspace' || mode === 'project') {
         project = await pickProject(workspace);
@@ -223,14 +257,13 @@ async function chooseFromReport(
     if (!buildConfig) {
         return undefined;
     }
-    return {
+    const selection: Selection = {
         workspace: workspace.path,
         project: project.name,
         buildConfig,
-        ...(current?.cdkMakePath && samePath(current.workspace, workspace.path)
-            ? { cdkMakePath: current.cdkMakePath }
-            : {}),
+        ...(current?.cdkMakePath ? { cdkMakePath: current.cdkMakePath } : {}),
     };
+    return { selection, previous: current };
 }
 
 async function pickProject(
@@ -294,13 +327,13 @@ async function chooseFolder(): Promise<vscode.WorkspaceFolder | undefined> {
         : pickItem(folders, '选择 VS Code Workspace Folder', (folder) => folder.name);
 }
 
-async function openConfiguration(): Promise<void> {
+async function openConfiguration(workspaceState: vscode.Memento): Promise<void> {
     await withFolder(async (folder) => {
-        const selection = await loadSelection(folder);
+        const selection = await loadSelection(folder, workspaceState);
         if (!selection) {
             throw new Error('项目尚未配置，请先运行 “C-SKY CDK: Select Project”');
         }
-        let uri = projectConfigUri(folder, selection);
+        let uri = projectConfigUri(folder, selection.workspace);
         try {
             await vscode.workspace.fs.stat(uri);
         } catch {
@@ -321,9 +354,9 @@ async function showHelp(): Promise<void> {
     );
 }
 
-async function runDoctor(output: vscode.OutputChannel): Promise<void> {
+async function runDoctor(output: vscode.OutputChannel, workspaceState: vscode.Memento): Promise<void> {
     await withFolder(async (folder) => {
-        const selection = await loadSelection(folder);
+        const selection = await loadSelection(folder, workspaceState);
         const executable = resolveCdkMakePath(selection);
         const executableInfo = inspectCdkMake(executable);
         const report = await discoverProjects(folder);
@@ -378,7 +411,7 @@ function createStatusBarControls(): StatusBarControls {
     return { selection, actions };
 }
 
-async function refreshStatus(status: StatusBarControls): Promise<void> {
+async function refreshStatus({ status, workspaceState }: ExtensionState): Promise<void> {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) {
         status.selection.hide();
@@ -387,7 +420,7 @@ async function refreshStatus(status: StatusBarControls): Promise<void> {
     }
     setActionButtonsVisible(status, true);
     try {
-        const selection = await loadSelection(folder);
+        const selection = await loadSelection(folder, workspaceState);
         if (selection) {
             updateStatus(status.selection, selection);
             return;

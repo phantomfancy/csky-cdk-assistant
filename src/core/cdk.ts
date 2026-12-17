@@ -221,7 +221,8 @@ function workspaceDefaults(workspace: XmlObject): Map<string, string> {
     );
 }
 
-async function discoverWorkspaces(
+/** 按项目扫描的相同规则查找 .cdkws，无需解析工程文件。 */
+export async function discoverWorkspaces(
     folder: vscode.WorkspaceFolder,
 ): Promise<vscode.Uri[]> {
     const entries = await vscode.workspace.fs.readDirectory(folder.uri);

@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BuildRunner, resolveRemoteSshEnvironment } from '../features/build';
-import { saveSelection } from '../core/projectConfig';
+import { setActiveWorkspace, saveSelection } from '../core/projectConfig';
+import { createWorkspaceState } from './workspaceState';
 
 suite('Extension Test Suite', () => {
     test('repairs an empty logon server only for Windows Remote SSH', () => {
@@ -108,6 +109,10 @@ suite('Extension Test Suite', () => {
                 buildConfig: 'Debug',
                 cdkMakePath: executable.fsPath,
             });
+            // 多个工作区并存时，任务解析必须使用用户选定的 .cdkws。
+            const state = createWorkspaceState();
+            await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, 'other.cdkws'), new Uint8Array());
+            await setActiveWorkspace(folder, state, workspace.fsPath);
             const unresolved = new vscode.Task(
                 { type: 'csky-cdk', action: 'build' },
                 folder,
@@ -115,7 +120,7 @@ suite('Extension Test Suite', () => {
                 'csky-cdk',
             );
             const runner = (readOnlyMode?: boolean): BuildRunner =>
-                new BuildRunner(async () => undefined, readOnlyMode);
+                new BuildRunner(async () => undefined, state, readOnlyMode);
 
             const resolved = await runner(true).resolveTask(unresolved);
 

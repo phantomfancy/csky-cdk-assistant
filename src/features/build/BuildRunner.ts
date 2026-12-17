@@ -20,6 +20,7 @@ type ExecuteSelected = (action: BuildAction, all?: boolean) => Promise<void>;
 export class BuildRunner implements CdkFeaturePlugin, vscode.TaskProvider {
     public constructor(
         private readonly executeSelected: ExecuteSelected,
+        private readonly workspaceState: vscode.Memento,
         private readonly readOnlyModeOverride?: boolean,
     ) { }
 
@@ -35,7 +36,7 @@ export class BuildRunner implements CdkFeaturePlugin, vscode.TaskProvider {
     public async provideTasks(): Promise<vscode.Task[]> {
         const tasks: vscode.Task[] = [];
         for (const folder of vscode.workspace.workspaceFolders ?? []) {
-            const selection = await loadSelection(folder);
+            const selection = await loadSelection(folder, this.workspaceState);
             tasks.push(...selection
                 ? buildCommands.map(([action]) =>
                     this.createTask(folder, selection, action))
@@ -53,7 +54,7 @@ export class BuildRunner implements CdkFeaturePlugin, vscode.TaskProvider {
         if (!folder) {
             return undefined;
         }
-        const selection = await loadSelection(folder);
+        const selection = await loadSelection(folder, this.workspaceState);
         return selection && this.createTask(folder, selection, action);
     }
 

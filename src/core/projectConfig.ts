@@ -1,68 +1,89 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { discoverWorkspaces } from './cdk';
 import { normalizePathSeparators, samePath } from './pathUtils';
 import { ProjectConfig, Selection } from './types';
 
 const configDirectory = '.vscode';
 const configFileName = 'csky-cdk.json';
-const configSearchExclude = '**/{.git,node_modules,target,dist,out}/**';
 
 export function projectConfigUri(
     folder: vscode.WorkspaceFolder,
-    selection?: Selection,
+    workspace?: string,
 ): vscode.Uri {
     return vscode.Uri.file(path.join(
-        selection ? projectRoot(folder, selection.workspace) : folder.uri.fsPath,
+        workspace ? projectRoot(folder, workspace) : folder.uri.fsPath,
         configDirectory,
         configFileName,
     ));
 }
 
+// 多根工作区共用 workspaceState，每个 VS Code 文件夹独立记住当前工程。
+function workspaceKey(folder: vscode.WorkspaceFolder): string {
+    return `activeCdkWorkspace:${folder.uri.toString()}`;
+}
+
+/** 返回上次选择的 .cdkws 路径，不读取工程配置。 */
+export function getActiveWorkspace(
+    folder: vscode.WorkspaceFolder,
+    state: vscode.Memento,
+): string | undefined {
+    return state.get<string>(workspaceKey(folder));
+}
+
+/** 仅在用户完成选择且配置保存成功后切换当前工程。 */
+export async function setActiveWorkspace(
+    folder: vscode.WorkspaceFolder,
+    state: vscode.Memento,
+    workspace: string,
+): Promise<void> {
+    await state.update(workspaceKey(folder), normalizePathSeparators(workspace));
+}
+
+/** 恢复当前工程。没有选择记录时，只自动使用唯一的 .cdkws。 */
 export async function loadSelection(
     folder: vscode.WorkspaceFolder,
+    state: vscode.Memento,
 ): Promise<Selection | undefined> {
-    const candidates = [
-        projectConfigUri(folder),
-        ...await vscode.workspace.findFiles(
-            new vscode.RelativePattern(folder, `**/${configDirectory}/${configFileName}`),
-            configSearchExclude,
-        ),
-    ].filter((uri, index, uris) =>
-        uris.findIndex((candidate) => samePath(candidate.fsPath, uri.fsPath)) === index);
-    const configured = (await Promise.all(candidates.map(async (uri) => {
+    const active = getActiveWorkspace(folder, state);
+    if (active) {
         try {
-            return await readSelection(folder, uri);
+            await vscode.workspace.fs.stat(vscode.Uri.file(active));
         } catch (error) {
             if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
                 return undefined;
             }
             throw error;
         }
-    }))).flatMap((selection) => selection ? [selection] : []);
-    const colocated = configured.filter((candidate) =>
-        samePath(
-            candidate.configUri.fsPath,
-            projectConfigUri(folder, candidate.selection).fsPath,
-        ));
-    const selected = colocated[0];
-    if (
-        colocated.length > 1 ||
-        (!selected && configured.length > 1) ||
-        (selected && configured.some((candidate) =>
-            !samePath(candidate.selection.workspace, selected.selection.workspace)))
-    ) {
-        throw new Error(
-            '找到多个 csky-cdk.json，无法确定当前项目；请分别作为 VS Code Workspace Folder 打开',
-        );
+        return loadWorkspaceSelection(folder, active);
     }
-    return (selected ?? configured[0])?.selection;
+
+    const workspaces = await discoverWorkspaces(folder);
+    return workspaces.length === 1
+        ? loadWorkspaceSelection(folder, workspaces[0].fsPath)
+        : undefined;
+}
+
+/** 同一目录可能有多个 .cdkws，只有路径匹配时才能沿用 Project、BuildSet 和工具路径。 */
+export async function loadWorkspaceSelection(
+    folder: vscode.WorkspaceFolder,
+    workspace: string,
+): Promise<Selection | undefined> {
+    const uri = projectConfigUri(folder, workspace);
+    let selection = await readSelection(folder, uri);
+    // 旧版本将子工程的配置保存在 VS Code 文件夹根目录。
+    const legacyUri = projectConfigUri(folder);
+    if (!selection && !samePath(uri.fsPath, legacyUri.fsPath)) {
+        selection = await readSelection(folder, legacyUri);
+    }
+    return selection && samePath(selection.workspace, workspace) ? selection : undefined;
 }
 
 export async function saveSelection(
     folder: vscode.WorkspaceFolder,
     selection: Selection,
 ): Promise<void> {
-    const target = projectConfigUri(folder, selection);
+    const target = projectConfigUri(folder, selection.workspace);
     const directory = vscode.Uri.file(path.dirname(target.fsPath));
     const temporary = vscode.Uri.joinPath(directory, `${configFileName}.${process.pid}.tmp`);
     const config: ProjectConfig = {
@@ -125,15 +146,17 @@ export function parseProjectConfig(text: string): ProjectConfig {
 async function readSelection(
     folder: vscode.WorkspaceFolder,
     uri: vscode.Uri,
-): Promise<{
-    configUri: vscode.Uri;
-    selection: Selection;
-}> {
-    const config = parseProjectConfig(
-        new TextDecoder('utf-8', { fatal: true }).decode(
-            await vscode.workspace.fs.readFile(uri),
-        ),
-    );
+): Promise<Selection | undefined> {
+    let bytes: Uint8Array;
+    try {
+        bytes = await vscode.workspace.fs.readFile(uri);
+    } catch (error) {
+        if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
+            return undefined;
+        }
+        throw error;
+    }
+    const config = parseProjectConfig(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     const root = path.dirname(path.dirname(uri.fsPath));
     const workspace = path.resolve(root, config.workspace);
     projectRoot(folder, workspace);
@@ -141,13 +164,10 @@ async function readSelection(
         throw new Error(`workspace 必须指向 .cdkws 文件: ${config.workspace}`);
     }
     return {
-        configUri: uri,
-        selection: {
-            workspace: normalizePathSeparators(workspace),
-            project: config.project,
-            buildConfig: config.buildConfig,
-            cdkMakePath: config.cdkMakePath,
-        },
+        workspace: normalizePathSeparators(workspace),
+        project: config.project,
+        buildConfig: config.buildConfig,
+        cdkMakePath: config.cdkMakePath,
     };
 }
 
