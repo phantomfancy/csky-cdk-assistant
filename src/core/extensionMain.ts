@@ -13,6 +13,7 @@ import {
     CdkFeatureHost,
 } from './featurePlugin';
 import { errorMessage, normalizePathSeparators, samePath } from './pathUtils';
+import { workspaceQuickPickItems } from './workspacePicker';
 import {
     loadSelection,
     projectConfigUri,
@@ -203,11 +204,10 @@ async function chooseFromReport(
     let workspace = report.workspaces.find((item) =>
         current && samePath(item.path, current.workspace));
     if (!workspace || mode === 'workspace') {
-        workspace = await pickItem(
-            report.workspaces,
-            '选择 CDK Workspace',
-            (item) => `${item.name} — ${item.path}`,
-        );
+        workspace = (await vscode.window.showQuickPick(
+            workspaceQuickPickItems(report.workspaces),
+            { placeHolder: '选择 CDK Workspace', matchOnDescription: true },
+        ))?.item;
     }
     if (!workspace) {
         return undefined;
